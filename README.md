@@ -1,0 +1,117 @@
+# Reelhouse
+
+A self-hosted movie and series library in the spirit of Jellyfin, built with SvelteKit. Start it, run the setup wizard, drop videos in a folder.
+
+## Quick start
+
+You need Docker with Compose.
+
+```bash
+git clone https://github.com/thenamelessdev-assistant/reelhouse.git
+cd reelhouse
+docker compose up -d --build
+```
+
+Open `http://<your-server>:8097`, create the admin account, and keep the default folders. Then put files in:
+
+```
+media/
+├── movies/
+│   ├── Heat (1995)/Heat (1995).mkv
+│   └── The.Matrix.1999.1080p.mkv
+└── shows/
+    └── Severance/
+        └── Season 1/
+            └── Severance S01E01.mkv
+```
+
+New files appear on their own, usually within a minute.
+
+**Already have a library?** Copy `.env.example` to `.env` and set `MEDIA_PATH` to your folder, and `PUID`/`PGID` to the user that can read it (`id` shows yours). If your folders are not called `movies` and `shows`, change the paths in the setup wizard (they appear under `/media/...`).
+
+## Better metadata (recommended)
+
+Reelhouse works without any key: series come from [TVmaze](https://www.tvmaze.com), movies get a poster and summary from Wikipedia. A free [TMDB API key](https://www.themoviedb.org/settings/api) adds genres, cast, backdrops and ratings for movies. Paste it into the setup wizard or later under **Admin → Settings**; existing titles are refreshed.
+
+## What it does
+
+- **Libraries:** movies and series, automatic scanning, folder watching, multiple versions of one movie, multi-episode files, specials
+- **Metadata:** TMDB, TVmaze, Wikipedia, Kodi/Jellyfin `.nfo` files, local `poster.jpg`/`fanart.jpg`, manual "Fix metadata" when a match is wrong
+- **Playback:** direct play when the browser can; otherwise remux or transcode on the fly with full seeking; quality and audio track selection; HDR to SDR tone mapping
+- **Subtitles:** embedded and external (`.srt`, `.ass`, `.vtt`), legacy encodings converted, picture subtitles (PGS/VobSub) burned in
+- **Watching:** resume, continue watching, next up, autoplay next episode, watched marks, favorites, keyboard shortcuts
+- **Users:** admin and regular accounts, per-user library access, language preferences
+- **Admin:** active streams, logs, unmatched and unreadable files
+
+## File naming
+
+| Type | Recognised |
+| --- | --- |
+| Movie | `Title (Year).ext`, `Title.Year.1080p.ext`, or a `Title (Year)/` folder |
+| Episode | `S01E02`, `1x02`, `S01E01E02`, or `02 - Title` inside `Season 1/` |
+| Subtitles | `<video name>.srt`, `<video name>.en.srt`, `<video name>.hun.forced.srt`, or in a `Subs/` folder |
+
+Folders named `Extras`, `Featurettes`, `Trailers`, `Samples` and files ending in `-trailer` or `-sample` are skipped.
+
+## Player shortcuts
+
+`Space`/`K` play or pause · `←`/`→` or `J`/`L` 10 seconds · `↑`/`↓` volume · `F` fullscreen · `M` mute · `C` subtitles · `N` next episode · `Esc` back
+
+## Hardware transcoding
+
+Software transcoding is the default. A modern 4-core CPU handles about one or two 1080p streams.
+
+- **Intel / AMD (VAAPI):** uncomment the `devices:` lines in `docker-compose.yml`, run `docker compose up -d`, then choose VAAPI under Admin → Settings.
+- **NVIDIA (NVENC):** install the NVIDIA Container Toolkit, add `gpus: all` and `NVIDIA_DRIVER_CAPABILITIES: all` to the service, then choose NVENC. The image's Debian ffmpeg must support your driver.
+
+If a hardware encoder fails, the stream falls back to software and says so in the logs. **Neither path has been tested on real hardware yet.**
+
+## Remote access
+
+Put it behind a reverse proxy with HTTPS (Caddy, Nginx Proxy Manager, Traefik) or use a VPN such as Tailscale. Do not expose the plain HTTP port to the internet.
+
+The proxy must pass `Host` and `X-Forwarded-Proto` (most do by default). To make login throttling see real client addresses, add `ADDRESS_HEADER: x-forwarded-for` and `XFF_DEPTH: 1` to the environment. Only do that behind a proxy.
+
+Finish the setup wizard right after the first start: until an admin exists, whoever opens the page first can create it.
+
+## Maintenance
+
+| Task | Command |
+| --- | --- |
+| Update | `git pull && docker compose up -d --build` |
+| Logs | `docker compose logs -f` (also under Admin → Logs) |
+| Forgotten password | `docker compose exec reelhouse node reset-password.js <username>` |
+| Back up | `docker compose stop`, copy `./config`, `docker compose start` |
+
+`./config` holds the database and artwork. The cache volume is disposable. Your media is never modified or deleted. If a drive is unmounted and a library looks empty, Reelhouse keeps its entries and watch history.
+
+## Development
+
+Node 24 or newer and ffmpeg.
+
+```bash
+npm install
+npm run dev          # http://localhost:5173, data in ./dev-data
+npm run check        # types
+npm test             # unit tests
+npm run build && npm run test:e2e
+tests/docker-smoke.sh   # needs Docker; run in a clean checkout, it writes to ./media and ./config
+```
+
+| Path | Contents |
+| --- | --- |
+| `src/lib/server/scanner.ts`, `parse.ts` | Finding files and reading their names |
+| `src/lib/server/metadata/` | Providers and matching |
+| `src/lib/server/stream/` | Playback decision, ffmpeg, HLS sessions, subtitles |
+| `src/lib/server/library.ts` | Queries, access control, watch state |
+| `src/routes/` | Pages and API |
+
+Stack: SvelteKit 3, Svelte 5, Node's built-in SQLite, hls.js, ffmpeg. No runtime npm dependencies on the server.
+
+## Not included
+
+No mobile or TV apps, Chromecast/DLNA, live TV, music or photos, trickplay thumbnails, intro skipping, or subtitle downloading.
+
+## Credits
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. TVmaze and Wikipedia content is CC BY-SA. MIT licensed.

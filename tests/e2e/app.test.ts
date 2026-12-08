@@ -271,6 +271,12 @@ test('rescans follow renames and deletions but survive a vanished drive', async 
 	renameSync(`${media}/unmounted`, `${media}/movies`);
 });
 
+test('the password reset script issues a working password', async () => {
+	const printed = execFileSync('node', ['reset-password.js', 'kid'], { env: { ...process.env, CONFIG_DIR: path.join(root, 'config') } }).toString();
+	const password = /New password for kid: (\S+)/.exec(printed)![1];
+	assert.equal((await client().form('/login', { username: 'kid', password })).status, 303);
+});
+
 test('signing out ends the session', async () => {
 	const who = client();
 	await who.form('/login', { username: 'boss', password: 'password123' });

@@ -23,7 +23,7 @@
 
 <svelte:head><title>{item.title} · Reelhouse</title></svelte:head>
 
-<div class="backdrop" style:background-image={item.backdrop ? `url(${item.backdrop})` : null}></div>
+<div class="backdrop" class:none={!item.backdrop} style:background-image={item.backdrop ? `linear-gradient(#0b0b1066, #0b0b10cc), url(${item.backdrop})` : null}></div>
 
 <div class="page body">
 	<div class="head">
@@ -154,6 +154,9 @@
 <style>
 	.backdrop { height: min(45vh, 420px); background: var(--surface) center 20% / cover; -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); }
 	.body { position: relative; margin-top: -14rem; display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+	.backdrop.none { height: 17rem; }
+	.info { text-shadow: 0 1px 4px #000c; }
+	.info .button, .info button { text-shadow: none; }
 	.head { display: flex; gap: 2rem; align-items: flex-start; }
 	.poster { flex: 0 0 220px; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); display: grid; place-items: center; text-align: center; box-shadow: 0 20px 50px #0009; }
 	.poster.still { flex-basis: 360px; aspect-ratio: 16 / 9; }
@@ -186,6 +189,7 @@
 	.results div { flex: 1; min-width: 0; }
 	.results p { margin: 0; }
 	@media (max-width: 720px) {
+		.backdrop.none { height: 9rem; }
 		.body { margin-top: -8rem; }
 		.head { flex-direction: column; gap: 1rem; }
 		.poster { flex-basis: auto; width: 150px; }

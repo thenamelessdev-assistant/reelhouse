@@ -45,6 +45,8 @@
 		hls?.destroy();
 		hls = null;
 		if (video) {
+			// Chrome keeps painting a cue if its track element is removed while showing.
+			for (const track of video.textTracks) track.mode = 'disabled';
 			video.removeAttribute('src');
 			video.load();
 		}
@@ -446,7 +448,7 @@
 	.seek::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); margin-top: -5px; }
 	.seek::-moz-range-track { height: 5px; background: #fff3; }
 	.seek::-moz-range-progress { height: 5px; background: var(--accent); }
-	.volume { width: 90px; appearance: auto; }
+	input.volume[type='range'] { width: 90px; appearance: auto; }
 	.center { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
 	.big { width: 76px; height: 76px; font-size: 1.8rem; border-radius: 50%; background: #000a; }
 	.spinner { width: 56px; height: 56px; margin: -28px 0 0 -28px; transform: none; border-radius: 50%; border: 4px solid #fff3; border-top-color: var(--accent); animation: spin 0.8s linear infinite; pointer-events: none; }
@@ -454,5 +456,7 @@
 	.menu { position: absolute; right: var(--gutter); bottom: 7rem; width: min(320px, calc(100% - 2rem)); display: grid; gap: 0.8rem; max-height: 60vh; overflow: auto; }
 	.upnext { position: absolute; right: var(--gutter); bottom: 7rem; }
 	video::cue { background: #000a; font-size: 1em; }
-	@media (max-width: 600px) { .volume { display: none; } .top, .bottom { padding-inline: 0.6rem; } }
+	/* Keep subtitles clear of the control bar while it is showing. */
+	.player:not(.idle) video::-webkit-media-text-track-container { transform: translateY(-6.5rem); }
+	@media (max-width: 600px) { input.volume[type='range'] { display: none; } .top, .bottom { padding-inline: 0.6rem; } }
 </style>

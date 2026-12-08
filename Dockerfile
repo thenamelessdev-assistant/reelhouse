@@ -14,7 +14,7 @@ RUN apt-get update \
 WORKDIR /app
 # The build bundles every dependency, so no node_modules are needed at runtime.
 COPY --from=build /app/build ./build
-COPY package.json server.js ./
+COPY package.json server.js reset-password.js ./
 COPY docker-entrypoint.sh /usr/local/bin/
 ENV NODE_ENV=production PORT=8097 CONFIG_DIR=/config CACHE_DIR=/cache MEDIA_DIR=/media
 EXPOSE 8097

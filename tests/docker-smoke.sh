@@ -34,6 +34,8 @@ for id in $(titles); do
 	echo "played item $id: $(node -pe 'JSON.parse(process.argv[1]).mode' "$response")"
 done
 
+docker compose exec -T -u 1000 reelhouse node reset-password.js smoke | grep -q "New password"
+
 # Data survives a restart.
 docker compose restart
 docker compose up -d --wait
