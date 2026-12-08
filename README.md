@@ -40,7 +40,8 @@ Tick **Add free public TV channels** in the setup wizard and enter your country 
 - Channels come from the community-run [iptv-org](https://github.com/iptv-org/iptv) list and refresh daily. Many are offline, part-time or only work inside their own country. Expect a sizeable share not to play.
 - To use your own provider or a tuner (HDHomeRun, Tvheadend), choose **My own M3U playlist**. Only HTTP and HTTPS streams are supported.
 - The server restreams each channel through ffmpeg, so any browser can play it and stream addresses stay private. A channel takes a few seconds to start. H.264 channels are only repackaged; others are transcoded and count toward the transcode limit.
-- Viewers of the same channel share one connection to the source.
+- Viewers of the same channel share one connection to the source. One account can watch on up to three devices.
+- Entries from the public list that point at an address on your own network are refused.
 - Accounts limited to certain libraries need **Can watch Live TV** ticked under Admin → Users if they were created before Live TV existed.
 
 There is no programme guide or recording. Only use playlists you are allowed to watch.

@@ -5,6 +5,7 @@ import { isStreamUrl, type Source } from './m3u.ts';
 
 export interface Variant {
 	url: string;
+	isHls?: boolean;
 	audioUrl?: string; // set when the audio is a separate playlist
 }
 
@@ -40,14 +41,14 @@ export function pickVariant(text: string, base: string): Variant | null {
 	return { url: best.url, ...(audioUrl ? { audioUrl } : {}) };
 }
 
-export async function resolveVariant(source: Source): Promise<Source & Variant> {
+export async function resolveVariant(source: Source, signal?: AbortSignal): Promise<Source & Variant> {
 	// Only playlists: fetching a raw stream first would use up a provider's single connection.
 	if (!/\.m3u8?($|\?)/i.test(source.url)) return source;
 	try {
 		const headers: Record<string, string> = {};
 		if (source.userAgent) headers['user-agent'] = source.userAgent;
 		if (source.referrer) headers.referer = source.referrer;
-		const response = await fetchSafe(source.url, headers);
+		const response = await fetchSafe(source.url, headers, signal);
 		if (!response.ok || !response.body) return source;
 		let text = '';
 		const decoder = new TextDecoder();
@@ -56,7 +57,7 @@ export async function resolveVariant(source: Source): Promise<Source & Variant> 
 			// Leaving the loop cancels the download.
 			if (!text.startsWith('#EXTM3U') || text.length > 1_000_000) return source;
 		}
-		return { ...source, ...pickVariant(text, response.url) };
+		return { ...source, isHls: true, ...pickVariant(text, response.url) };
 	} catch {
 		// ffmpeg gets its own chance, and reports the real failure.
 		return source;

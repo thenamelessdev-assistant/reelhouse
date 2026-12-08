@@ -48,6 +48,15 @@ export function startStub(media = ''): Promise<{ url: string; close: () => void 
 			res.writeHead(200, { 'content-type': 'audio/x-mpegurl' });
 			return res.end(playlist(base));
 		}
+		if (url.pathname === '/secure/list.m3u') {
+			if (req.headers.authorization !== `Basic ${Buffer.from('user:s@cret').toString('base64')}`) return json({}, 401);
+			return res.end(`#EXTM3U\n#EXTINF:-1,Odd Segments\n${base}/odd/index.m3u8\n`);
+		}
+		// An HLS channel whose segments look like scripts, as many providers' do.
+		if (url.pathname === '/odd/index.m3u8') {
+			return res.end('#EXTM3U\n#EXT-X-TARGETDURATION:60\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:60,\nseg.php?n=0\n#EXT-X-ENDLIST\n');
+		}
+		if (url.pathname === '/odd/seg.php') return res.end(readFileSync(path.join(media, 'iptv/h264.ts')));
 		if (url.pathname === '/live/h264.ts') return live(res, path.join(media, 'iptv/h264.ts'));
 		if (url.pathname === '/live/mpeg2.ts') return live(res, path.join(media, 'iptv/mpeg2.ts'));
 		if (url.pathname === '/live/agent.ts') {

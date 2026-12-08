@@ -14,12 +14,15 @@
 	let error = $state('');
 	let waiting = $state(true);
 	let hls: Hls | null = null;
-	let session: { sessionId: string; viewer: string; url: string } | null = null;
+	// Chosen here so a start can be cancelled before the server has answered.
+	let viewer: string | null = null;
 	let destroyed = false;
 	let attempt = 0;
 	let reconnects = 0;
 
-	const leave = (s = session) => s && navigator.sendBeacon(`/api/live/${s.sessionId}/${s.viewer}`);
+	const leave = () => viewer && navigator.sendBeacon(`/api/live/leave/${viewer}`);
+	// randomUUID() only exists on https, and most home servers are plain http.
+	const newViewer = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 	function detach() {
 		hls?.destroy();
@@ -27,7 +30,7 @@
 		video.removeAttribute('src');
 		video.load();
 		leave();
-		session = null;
+		viewer = null;
 	}
 
 	async function load() {
@@ -35,16 +38,16 @@
 		detach();
 		error = '';
 		waiting = true;
-		let started: NonNullable<typeof session>;
+		let started: { url: string };
+		viewer = newViewer();
 		try {
-			started = await post(`/api/live/${channel.id}`, {});
+			started = await post(`/api/live/${channel.id}`, { viewer });
 		} catch (e) {
 			if (mine === attempt) fail((e as Error).message);
 			return;
 		}
-		// The viewer moved on while the channel was starting.
-		if (destroyed || mine !== attempt) return void leave(started);
-		session = started;
+		// The viewer moved on while the channel was starting; detach() already told the server.
+		if (destroyed || mine !== attempt) return;
 		const { default: HlsClass } = await import('hls.js');
 		if (destroyed || mine !== attempt) return;
 		if (HlsClass.isSupported()) {
@@ -52,7 +55,9 @@
 			let mediaRetries = 0;
 			hls.on(HlsClass.Events.ERROR, (_event, data) => {
 				if (!data.fatal) return;
-				if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 2) hls?.recoverMediaError();
+				// Reconnecting after a deliberate stop would just take the slot back.
+				if (data.response?.code === 410) fail('Playback was stopped by the server, or this account is watching on too many devices.');
+				else if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 2) hls?.recoverMediaError();
 				else reconnect();
 			});
 			hls.loadSource(started.url);

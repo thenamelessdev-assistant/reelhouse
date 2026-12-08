@@ -7,7 +7,7 @@ import { fetchSafe } from '../metadata/http.ts';
 import { isStreamUrl, parseM3u, type ParsedChannel, type Source } from './m3u.ts';
 
 const REFRESH_AFTER = 24 * 3_600_000;
-const MAX_BYTES = 40 * 1024 * 1024;
+const MAX_BYTES = 150 * 1024 * 1024;
 
 export const liveEnabled = () => getSetting('livetv_enabled', '1') === '1';
 export const canWatchLive = (user: User | null) => !!user && user.liveTv && liveEnabled();
@@ -36,18 +36,36 @@ function playlistUrls(): string[] {
 	return codes.includes('all') ? [`${config.iptvUrl}/index.m3u`] : codes.map((c) => `${config.iptvUrl}/countries/${c}.m3u`);
 }
 
-async function download(url: string): Promise<string> {
+// Providers often append their whole film catalogue; those are not channels and make lists huge.
+const VOD = /\/(movie|series)\/|\.(mp4|mkv|avi)(\?|$)/i;
+
+async function download(url: string, budget: { bytes: number }): Promise<string> {
 	const response = await fetchSafe(url);
 	if (response.status === 404) throw new Error('No channel list exists there (check the country codes or address)');
 	if (!response.ok || !response.body) throw new Error(`The channel list server responded ${response.status}`);
-	const chunks: Uint8Array[] = [];
-	let size = 0;
+	const kept: string[] = [];
+	let entry: string[] = [];
+	let rest = '';
+	const take = (line: string) => {
+		const text = line.trim();
+		if (!text || text.length > 8000) return;
+		if (text.startsWith('#')) entry.push(text);
+		else {
+			if (!VOD.test(text)) kept.push(...entry, text);
+			entry = [];
+		}
+	};
+	const decoder = new TextDecoder();
 	for await (const chunk of response.body) {
-		size += chunk.length;
-		if (size > MAX_BYTES) throw new Error('The channel list is too large');
-		chunks.push(chunk);
+		budget.bytes -= chunk.length;
+		if (budget.bytes < 0 || kept.length > 200_000) throw new Error('The channel list is too large');
+		const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
+		rest = lines.pop()!;
+		if (rest.length > 8000) rest = rest.slice(0, 8001);
+		lines.forEach(take);
 	}
-	return Buffer.concat(chunks).toString('utf8');
+	take(rest);
+	return kept.join('\n');
 }
 
 function store(channels: ParsedChannel[]) {
@@ -70,7 +88,10 @@ async function doRefresh() {
 		const wanted = JSON.stringify(urls);
 		try {
 			if (!urls.length) throw new Error('No playlist address is set');
-			const channels = parseM3u((await Promise.all(urls.map(download))).join('\n'));
+			const budget = { bytes: MAX_BYTES };
+			const lists: string[] = [];
+			for (const url of urls) lists.push(await download(url, budget));
+			const channels = parseM3u(lists.join('\n'));
 			// An empty answer is far more likely a broken download than an empty world.
 			if (!channels.length) throw new Error('The list contained no channels');
 			// Settings changed while downloading: fetch again instead of storing the old choice.
@@ -160,7 +181,10 @@ export const channelCount = () => get<{ n: number }>('SELECT COUNT(*) AS n FROM 
 
 export function getChannel(user: User, id: number) {
 	const row = get<Row>(`${select(user)} WHERE c.id = ?`, id);
-	return row ? { ...toChannel(row), position: row.position, sources: JSON.parse(row.sources) as Source[] } : null;
+	if (!row) return null;
+	// A public list must not be able to point the server at devices on the home network.
+	const publicOnly = sourceSettings().source === 'iptv-org' && !process.env.IPTV_URL;
+	return { ...toChannel(row), position: row.position, publicOnly, sources: JSON.parse(row.sources) as Source[] };
 }
 
 /** Neighbours for channel up/down: within favorites when watching one, otherwise the whole list. */

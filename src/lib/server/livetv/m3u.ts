@@ -16,6 +16,7 @@ export interface ParsedChannel {
 }
 
 const MAX_CHANNELS = 30_000;
+const MAX_LINE = 8000;
 
 // Anything else (file:, concat:, data:) must never reach ffmpeg.
 export const isStreamUrl = (url: string) => /^https?:\/\/[^\s]+$/i.test(url) && URL.canParse(url);
@@ -29,11 +30,11 @@ export function parseM3u(text: string): ParsedChannel[] {
 
 	for (const raw of text.split('\n')) {
 		const line = raw.trim();
-		if (!line) continue;
+		if (!line || line.length > MAX_LINE) continue;
 		if (line.startsWith('#EXTINF:')) {
 			const attributes: Record<string, string> = {};
 			let end = 0;
-			for (const m of line.matchAll(/([\w-]+)="([^"]*)"/g)) {
+			for (const m of line.matchAll(/(?<![\w-])([\w-]+)="([^"]*)"/g)) {
 				attributes[m[1].toLowerCase()] = m[2];
 				end = m.index + m[0].length;
 			}
@@ -63,7 +64,8 @@ export function parseM3u(text: string): ParsedChannel[] {
 		} else if (!line.startsWith('#')) {
 			if (pending && isStreamUrl(line)) {
 				const { id, ...channel } = pending;
-				const key = (id || channel.name).toLowerCase().slice(0, 300);
+				// Providers reuse one tvg-id for HD/SD/4K entries, so the name is part of the identity.
+				const key = `${id}|${channel.name}`.toLowerCase().slice(0, 300);
 				const source: Source = { url: line, ...options };
 				const existing = channels.get(key);
 				if (existing) {

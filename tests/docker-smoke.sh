@@ -47,7 +47,7 @@ docker compose exec -d -u 1000 reelhouse node -e '
 sleep 2
 test "$(post --data 'enabled=on&source=url&url=http://127.0.0.1:9999/list.m3u' "$base/admin/livetv?/save")" = 200
 channel=$(curl -fsS -b "$jar" "$base/live" | grep -oE 'href="/live/[0-9]+"' | grep -oE '[0-9]+' | head -1)
-live=$(curl -fsS -b "$jar" -H "origin: $base" -H 'content-type: application/json' --data '{}' "$base/api/live/$channel")
+live=$(curl -fsS -b "$jar" -H "origin: $base" -H 'content-type: application/json' --data '{"viewer":"smoke-viewer"}' "$base/api/live/$channel")
 url=$(node -pe 'JSON.parse(process.argv[1]).url' "$live")
 segment=$(curl -fsS -b "$jar" "$base$url" | grep -m1 '\.ts$')
 curl -fsS -b "$jar" "$base${url%index.m3u8}$segment" -o "$tmp/live-segment.ts"

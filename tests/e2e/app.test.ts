@@ -331,9 +331,11 @@ test('rescans follow renames and deletions but survive a vanished drive', async 
 
 const channelId = (name: string) => query<{ id: number }>(`SELECT id FROM channels WHERE name = '${name}'`)[0]?.id;
 
-async function tune(who: Client, name: string) {
-	return who.json(`/api/live/${channelId(name)}`, {});
+let viewers = 0;
+async function tune(who: Client, name: string, viewer = `testviewer${++viewers}`) {
+	return who.json(`/api/live/${channelId(name)}`, { viewer });
 }
+const leave = (viewer: string) => admin.json(`/api/live/leave/${viewer}`, {});
 
 async function firstSegment(who: Client, url: string) {
 	const playlist = await who.get(url);
@@ -377,12 +379,12 @@ test('live TV: plays, converts, falls back, and cleans up', async () => {
 	for (const name of ['Stub News', 'Old Codec TV', 'Backup Channel', 'Picky Channel']) {
 		const response = await tune(admin, name);
 		assert.equal(response.status, 200, `${name}: ${await response.clone().text()}\n${output.slice(-2000)}`);
-		const { url, sessionId, viewer } = (await response.json()) as { url: string; sessionId: string; viewer: string };
+		const { url } = (await response.json()) as { url: string };
 		const segment = await firstSegment(admin, url);
 		assert.match(segment.codecs, /h264/, name);
 		assert.match(segment.codecs, /aac/, name);
 		assert.equal((await admin.get(url.replace('index.m3u8', '..%2f..%2freelhouse.db'))).status, 404);
-		await admin.json(`/api/live/${sessionId}/${viewer}`, {});
+		await leave(url.split('/').at(-2)!);
 		assert.equal((await admin.get(url)).status, 404, 'the stream stops when its last viewer leaves');
 	}
 	const dead = await tune(admin, 'Dead Channel');
@@ -391,12 +393,43 @@ test('live TV: plays, converts, falls back, and cleans up', async () => {
 });
 
 test('live TV: viewers of one channel share a stream', async () => {
-	const [a, b] = (await Promise.all([tune(admin, 'Stub News'), tune(admin, 'Stub News')].map(async (r) => (await r).json()))) as { url: string; sessionId: string; viewer: string }[];
-	assert.equal(a.sessionId, b.sessionId);
-	await admin.json(`/api/live/${a.sessionId}/${a.viewer}`, {});
+	const [a, b] = (await Promise.all(['shared-one', 'shared-two'].map(async (v) => (await tune(admin, 'Stub News', v)).json()))) as { url: string }[];
+	assert.equal(a.url.split('/')[4], b.url.split('/')[4]);
+	await leave('shared-one');
 	assert.equal((await admin.get(b.url)).status, 200, 'the other viewer keeps watching');
 	await admin.form('/admin/livetv?/save', { source: 'iptv-org', countries: 'us' });
-	assert.equal((await admin.get(b.url)).status, 404, 'turning Live TV off stops streams');
+	assert.equal((await admin.get('/api/live/leave/x')).status, 404);
+	await admin.form('/admin/livetv?/save', { enabled: 'on', source: 'iptv-org', countries: 'us' });
+	assert.equal((await admin.get(b.url)).status, 410, 'a deliberate stop tells the player not to reconnect');
+});
+
+test('live TV: cancelling and device limits', async () => {
+	// Leaving before the channel has started must not leave it running.
+	await leave('changed-my-mind');
+	assert.equal((await tune(admin, 'Stub News', 'changed-my-mind')).status, 410);
+
+	const urls: string[] = [];
+	for (const [i, name] of ['Stub News', 'Old Codec TV', 'Picky Channel', 'Backup Channel'].entries()) {
+		const response = await tune(admin, name, `device-number-${i}`);
+		assert.equal(response.status, 200, await response.clone().text());
+		urls.push(((await response.json()) as { url: string }).url);
+	}
+	assert.equal((await admin.get(urls[0])).status, 410, 'the oldest device is told to stop');
+	assert.equal((await admin.get(urls[3])).status, 200);
+	for (let i = 0; i < 4; i++) await leave(`device-number-${i}`);
+});
+
+test('live TV: playlists with odd segment names and passwords work', async () => {
+	const secured = `${stub.url.replace('//', '//user:s%40cret@')}/secure/list.m3u`;
+	const saved = await admin.form('/admin/livetv?/save', { enabled: 'on', source: 'url', url: secured });
+	assert.equal(saved.status, 200, await saved.clone().text());
+	const response = await tune(admin, 'Odd Segments', 'odd-segments');
+	assert.equal(response.status, 200, `${await response.clone().text()}\n${output.slice(-2000)}`);
+	const { url } = (await response.json()) as { url: string };
+	assert.match((await firstSegment(admin, url)).codecs, /h264/);
+	await leave('odd-segments');
+	assert.doesNotMatch(output, /s%40cret|s@cret/);
+	assert.doesNotMatch(await (await admin.get('/admin/livetv')).text(), /s%40cret/);
 });
 
 test('the password reset script issues a working password', async () => {

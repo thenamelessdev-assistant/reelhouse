@@ -181,10 +181,15 @@ const sessions = new Map<string, Session>();
 
 const maxTranscodes = () => Math.max(1, Number(getSetting('max_transcodes', '2')) || 2);
 
+// Live TV registers its count here so both kinds of transcode share one limit.
+let liveTranscodeCount = () => 0;
+export const useLiveTranscodeCount = (count: () => number) => (liveTranscodeCount = count);
+export const activeTranscodes = () => [...sessions.values()].filter((s) => s.running && s.job.mode === 'transcode').length;
+
 function makeRoom(next: Session) {
 	const mode = next.job.mode;
 	// Remuxing copies the video and is far cheaper, so it has its own, higher limit.
-	const limit = mode === 'remux' ? maxTranscodes() * 4 : maxTranscodes();
+	const limit = mode === 'remux' ? maxTranscodes() * 4 : maxTranscodes() - liveTranscodeCount();
 	const others = [...sessions.values()].filter((s) => s !== next && s.running && s.job.mode === mode).sort((a, b) => a.lastAccess - b.lastAccess);
 	let active = others.length;
 	for (const s of others) {

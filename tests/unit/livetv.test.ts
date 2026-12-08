@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isLocalAddress } from '../../src/lib/server/livetv/address.ts';
 import { parseCountries } from '../../src/lib/server/livetv/channels.ts';
 import { parseM3u } from '../../src/lib/server/livetv/m3u.ts';
 import { pickVariant } from '../../src/lib/server/livetv/variant.ts';
@@ -13,7 +14,7 @@ test('playlist parsing', () => {
 			'#EXTVLCOPT:http-referrer=http://ref/',
 			'#EXTVLCOPT:http-user-agent=Agent=1\r',
 			'http://one/a.m3u8',
-			'#EXTINF:-1 tvg-id="A.us@SD",Alpha',
+			'#EXTINF:-1 tvg-id="A.us@SD",Alpha, the channel',
 			'https://two/a.m3u8',
 			'#EXTINF:-1,Bravo',
 			'file:///etc/passwd',
@@ -26,7 +27,7 @@ test('playlist parsing', () => {
 	);
 	assert.deepEqual(channels.map((c) => c.name), ['Alpha, the channel', 'Delta']);
 	assert.deepEqual(channels[0], {
-		key: 'a.us@sd',
+		key: 'a.us@sd|alpha, the channel',
 		name: 'Alpha, the channel',
 		groups: ['News'],
 		logo: 'http://img/a,b.png',
@@ -77,4 +78,20 @@ test('quality is chosen before ffmpeg opens the stream', () => {
 	assert.deepEqual(pickVariant(master, 'https://host/a/master.m3u8'), { url: 'https://host/full.m3u8', audioUrl: 'https://host/a/audio/en.m3u8' });
 	assert.equal(pickVariant('#EXTM3U\n#EXTINF:4,\nseg.ts', 'https://host/x.m3u8'), null);
 	assert.equal(pickVariant('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nfile:///etc/passwd', 'https://host/x.m3u8'), null);
+});
+
+test('a hostile playlist line cannot stall the parser', () => {
+	const start = Date.now();
+	parseM3u(`#EXTINF:-1 ${'a'.repeat(2_000_000)},x\n#EXTINF:-1 ${'b'.repeat(7000)},y\nhttp://h/s`.repeat(3));
+	assert.ok(Date.now() - start < 1000);
+});
+
+test('entries sharing a tvg-id stay separate channels', () => {
+	const list = ['HD', 'SD', '4K'].map((q) => `#EXTINF:-1 tvg-id="espn.us",ESPN ${q}\nhttp://h/${q}`).join('\n');
+	assert.equal(parseM3u(list).length, 3);
+});
+
+test('local network addresses are recognised', () => {
+	for (const a of ['127.0.0.1', '192.168.1.1', '10.1.2.3', '172.20.0.1', '169.254.169.254', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.1.1']) assert.equal(isLocalAddress(a), true, a);
+	for (const a of ['8.8.8.8', '172.32.0.1', '2606:4700::1111']) assert.equal(isLocalAddress(a), false, a);
 });
