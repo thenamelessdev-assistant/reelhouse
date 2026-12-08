@@ -35,8 +35,6 @@ for id in $(titles); do
 	echo "played item $id: $(node -pe 'JSON.parse(process.argv[1]).mode' "$response")"
 done
 
-docker compose exec -T -u 1000 reelhouse node reset-password.js smoke | grep -q "New password"
-
 # Data survives a restart.
 docker compose restart
 # --wait can see the pre-restart "healthy" state, so ask the server itself.
@@ -45,4 +43,7 @@ echo
 found=$(titles | wc -l)
 echo "titles after restart: $found"
 test "$found" = 2
+# Password recovery works inside the container and signs the user out.
+docker compose exec -T -u 1000 reelhouse node reset-password.js smoke | grep "New password" >/dev/null
+test "$(curl -s -b "$jar" -o /dev/null -w '%{http_code}' "$base/api/scan")" = 401
 echo "Docker smoke test passed"
