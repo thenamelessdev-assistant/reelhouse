@@ -55,6 +55,11 @@ export function parseSeasonFolder(name: string): number | null {
 	return m ? Number(m[1]) : null;
 }
 
+export function parseSeasonPack(folder: string): { name: string; season: number } | null {
+	const m = /^(.+?)[\s._-]+(?:s|season[\s._-]*)(\d{1,2})(?:e\d+)*(?=$|[\s._\-[(])/i.exec(folder);
+	return m ? { name: m[1], season: Number(m[2]) } : null;
+}
+
 const episodeTitle = (rest: string) => {
 	let t = rest.replace(/\[[^\]]*\]/g, ' ');
 	if (!t.trim().includes(' ')) t = t.replace(/[._]+/g, ' ');
@@ -64,7 +69,9 @@ const episodeTitle = (rest: string) => {
 };
 
 /** `folderSeason` is the season implied by the containing folder, if any. */
-export function parseEpisode(base: string, folderSeason: number | null): ParsedEpisode | null {
+export function parseEpisode(name: string, folderSeason: number | null): ParsedEpisode | null {
+	// "_" counts as a word character and would defeat the \b checks below.
+	const base = name.replace(/_/g, ' ');
 	const standard = /\bs(\d{1,3})[\s._-]*e(\d{1,4})((?:[\s._]*-?[\s._]*e\d{1,4}|-\d{1,4}(?!\d|p))*)/i.exec(base);
 	const cross = standard ? null : /\b(\d{1,2})x(\d{2,3})(?:-(?:\d{1,2}x)?(\d{2,3}))?\b/i.exec(base);
 	const match = standard ?? cross;

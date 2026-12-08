@@ -4,7 +4,7 @@ import path from 'node:path';
 import { all, get, getSetting, run, transaction } from './db.ts';
 import { log } from './log.ts';
 import { refreshPending } from './metadata/index.ts';
-import { isIgnoredDir, isIgnoredFile, normalise, parseEpisode, parseSeasonFolder, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
+import { isIgnoredDir, isIgnoredFile, normalise, parseEpisode, parseSeasonFolder, parseSeasonPack, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
 import { probe, type MediaInfo } from './probe.ts';
 
 export interface Library {
@@ -48,6 +48,8 @@ async function walk(root: string) {
 					info = await stat(full);
 					isDir = info.isDirectory();
 				} catch {
+					// A dead link or flaky share is "unreadable", not "deleted".
+					unreadable.push(full);
 					continue;
 				}
 			}
@@ -77,10 +79,10 @@ interface NewItem {
 }
 
 function ensureItem(libraryId: number, n: NewItem): number {
-	const existing = get<{ id: number }>('SELECT id FROM items WHERE library_id = ? AND key = ?', libraryId, n.key);
+	const existing = get<{ id: number; folder: string | null; episode_end: number | null }>('SELECT id, folder, episode_end FROM items WHERE library_id = ? AND key = ?', libraryId, n.key);
 	if (existing) {
-		if (n.folder !== undefined) run('UPDATE items SET folder = ? WHERE id = ?', n.folder, existing.id);
-		if (n.kind === 'episode') run('UPDATE items SET episode_end = ? WHERE id = ?', n.episodeEnd ?? null, existing.id);
+		if (n.folder !== undefined && n.folder !== existing.folder) run('UPDATE items SET folder = ? WHERE id = ?', n.folder, existing.id);
+		if (n.kind === 'episode' && (n.episodeEnd ?? null) !== existing.episode_end) run('UPDATE items SET episode_end = ? WHERE id = ?', n.episodeEnd ?? null, existing.id);
 		return existing.id;
 	}
 	const result = run(
@@ -89,7 +91,13 @@ function ensureItem(libraryId: number, n: NewItem): number {
 		libraryId, n.kind, n.key, n.parentId ?? null, n.seriesId ?? null, n.title, sortTitle(n.title), n.year ?? null,
 		n.season ?? null, n.episode ?? null, n.episodeEnd ?? null, n.folder ?? null, Date.now()
 	);
-	return Number(result.lastInsertRowid);
+	const id = Number(result.lastInsertRowid);
+	run(
+		'INSERT INTO userdata (user_id, item_id, position, watched, favorite, last_played_at) SELECT user_id, ?, position, watched, favorite, last_played_at FROM history WHERE library_id = ? AND key = ?',
+		id, libraryId, n.key
+	);
+	run('DELETE FROM history WHERE library_id = ? AND key = ?', libraryId, n.key);
+	return id;
 }
 
 /** Decides which movie or episode a file is, creating the rows it needs. Returns null if unrecognisable. */
@@ -103,21 +111,26 @@ function placeFile(library: Library, file: string): number | null {
 		const fromFile = parseTitle(base);
 		// "Heat (1995)/heat.mkv": the folder is the better source when it carries the year.
 		const useFolder = !!fromFolder?.year && (!fromFile.year || fromFile.year === fromFolder.year);
-		const { title, year } = useFolder ? fromFolder! : fromFile;
+		const generic = !!fromFolder && /^(movie|video|film|main)$/i.test(fromFile.title);
+		const { title, year } = useFolder || generic ? fromFolder! : fromFile;
+		const disc = /[\s._-](?:cd|dis[ck])[\s._-]?(\d)$/i.exec(base)?.[1];
 		const dir = path.dirname(file);
-		const ownFolder = parentName && (useFolder || normalise(parseTitle(parentName).title) === normalise(title)) ? dir : null;
-		return ensureItem(library.id, { kind: 'movie', key: `movie:${normalise(title)}:${year ?? ''}`, title, year, folder: ownFolder });
+		const ownFolder = parentName && (useFolder || generic || normalise(parseTitle(parentName).title) === normalise(title)) ? dir : null;
+		// Discs of a split movie are separate entries, not alternative versions.
+		return ensureItem(library.id, { kind: 'movie', key: `movie:${normalise(title)}:${year ?? ''}${disc ? `:cd${disc}` : ''}`, title: disc ? `${title} (CD ${disc})` : title, year, folder: ownFolder });
 	}
 
-	const folderSeason = parentName ? parseSeasonFolder(parentName) : null;
+	const inSeriesFolder = relative.length > 1 && parseSeasonFolder(relative[0]) === null;
+	// "Severance.S01.1080p/" is a season pack: series name and season in one folder.
+	const pack = inSeriesFolder ? parseSeasonPack(relative[0]) : null;
+	const folderSeason = (parentName ? parseSeasonFolder(parentName) : null) ?? pack?.season ?? null;
 	const parsed = parseEpisode(base, folderSeason);
 	if (!parsed) return null;
 
-	const inSeriesFolder = relative.length > 1 && parseSeasonFolder(relative[0]) === null;
-	const rawSeries = inSeriesFolder ? relative[0] : base.split(/\bs\d{1,3}[\s._-]*e\d|\b\d{1,2}x\d{2}|\s-\s/i)[0];
+	const rawSeries = inSeriesFolder ? (pack?.name ?? relative[0]) : base.replace(/_/g, ' ').split(/\bs\d{1,3}[\s._-]*e\d|\b\d{1,2}x\d{2}|\s-\s/i)[0];
 	const { title, year } = parseTitle(rawSeries || base);
 	const seriesKey = `${normalise(title)}:${year ?? ''}`;
-	const seriesId = ensureItem(library.id, { kind: 'series', key: `series:${seriesKey}`, title, year, folder: inSeriesFolder ? path.join(library.path, relative[0]) : null });
+	const seriesId = ensureItem(library.id, { kind: 'series', key: `series:${seriesKey}`, title, year, folder: inSeriesFolder && !pack ? path.join(library.path, relative[0]) : null });
 	const seasonId = ensureItem(library.id, {
 		kind: 'season',
 		key: `season:${seriesKey}:${parsed.season}`,
@@ -125,7 +138,7 @@ function placeFile(library: Library, file: string): number | null {
 		parentId: seriesId,
 		seriesId,
 		season: parsed.season,
-		folder: folderSeason !== null ? path.dirname(file) : null
+		folder: parentName && (parseSeasonFolder(parentName) !== null || pack) ? path.dirname(file) : null
 	});
 	return ensureItem(library.id, {
 		kind: 'episode',
@@ -140,9 +153,19 @@ function placeFile(library: Library, file: string): number | null {
 }
 
 function prune(libraryId: number) {
-	run("DELETE FROM items WHERE library_id = ? AND kind IN ('movie', 'episode') AND NOT EXISTS (SELECT 1 FROM files f WHERE f.item_id = items.id)", libraryId);
-	run("DELETE FROM items WHERE library_id = ? AND kind = 'season' AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)", libraryId);
-	run("DELETE FROM items WHERE library_id = ? AND kind = 'series' AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)", libraryId);
+	const orphaned = [
+		"kind IN ('movie', 'episode') AND NOT EXISTS (SELECT 1 FROM files f WHERE f.item_id = items.id)",
+		"kind = 'season' AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)",
+		"kind = 'series' AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)"
+	];
+	for (const condition of orphaned) {
+		run(
+			`INSERT OR REPLACE INTO history SELECT u.user_id, items.library_id, items.key, u.position, u.watched, u.favorite, u.last_played_at
+			 FROM userdata u JOIN items ON items.id = u.item_id WHERE items.library_id = ? AND ${condition}`,
+			libraryId
+		);
+		run(`DELETE FROM items WHERE library_id = ? AND ${condition}`, libraryId);
+	}
 }
 
 export const status = { running: false, library: '', phase: '', done: 0, total: 0 };
@@ -167,6 +190,8 @@ async function scanFiles(library: Library) {
 	let added = 0;
 	for (const [index, file] of files.entries()) {
 		status.done = index;
+		// Unchanged files involve no I/O; let requests through on large libraries.
+		if (index % 200 === 199) await new Promise((resolve) => setImmediate(resolve));
 		const old = known.get(file.path);
 		known.delete(file.path);
 		const unchanged = old && old.size === file.size && old.mtime === file.mtime && !old.failed;
@@ -201,7 +226,7 @@ async function scanFiles(library: Library) {
 	let removed = 0;
 	transaction(() => {
 		for (const gone of known.values()) {
-			if (unreadable.some((dir) => gone.path.startsWith(dir + path.sep))) continue;
+			if (unreadable.some((p) => gone.path === p || gone.path.startsWith(p + path.sep))) continue;
 			run('DELETE FROM files WHERE id = ?', gone.id);
 			removed++;
 		}
@@ -213,38 +238,57 @@ async function scanFiles(library: Library) {
 
 const queue = new Set<number>();
 let current: Promise<void> | null = null;
+let metadata: Promise<void> | null = null;
+let metadataDirty = false;
 
-async function drain() {
-	status.running = true;
+const idle = () => Object.assign(status, { running: false, library: '', phase: '', done: 0, total: 0 });
+
+// Separate from file scanning, so new files show up even during a long first metadata run.
+async function fetchMetadata() {
 	try {
-		while (queue.size) {
-			const [id] = queue;
-			queue.delete(id);
-			const library = get<Library>('SELECT * FROM libraries WHERE id = ?', id);
-			if (!library) continue;
-			Object.assign(status, { library: library.name, phase: 'Looking for files', done: 0, total: 0 });
-			try {
-				await scanFiles(library);
-			} catch (error) {
-				log.error(`Scan of "${library.name}" failed: ${(error as Error).message}`);
-			}
+		while (metadataDirty) {
+			metadataDirty = false;
+			await refreshPending((done, total) => {
+				if (!current) Object.assign(status, { library: '', phase: 'Fetching metadata', done, total });
+			});
 		}
-		Object.assign(status, { library: '', phase: 'Fetching metadata', done: 0, total: 0 });
-		await refreshPending((done, total) => Object.assign(status, { done, total }));
 	} catch (error) {
-		log.error(`Scan failed: ${(error as Error).message}`);
+		log.error(`Metadata refresh failed: ${(error as Error).message}`);
 	} finally {
-		Object.assign(status, { running: false, library: '', phase: '', done: 0, total: 0 });
-		current = null;
-		if (queue.size) current = drain();
+		metadata = null;
+		if (!current) idle();
 	}
 }
 
-/** Queues libraries (all when omitted). Resolves when the queue is empty. */
+async function drain() {
+	status.running = true;
+	// Yield first so `current` is assigned before the loop can finish.
+	await null;
+	while (queue.size) {
+		const [id] = queue;
+		queue.delete(id);
+		try {
+			const library = get<Library>('SELECT * FROM libraries WHERE id = ?', id);
+			if (!library) continue;
+			Object.assign(status, { library: library.name, phase: 'Looking for files', done: 0, total: 0 });
+			await scanFiles(library);
+		} catch (error) {
+			log.error(`Scan failed: ${(error as Error).message}`);
+		}
+	}
+	current = null;
+	metadataDirty = true;
+	if (!metadata) {
+		status.phase = 'Fetching metadata';
+		metadata = fetchMetadata();
+	}
+}
+
+/** Queues libraries (all when omitted). Resolves when their files have been read. */
 export function scan(libraryId?: number): Promise<void> {
 	const ids = libraryId ? [libraryId] : all<{ id: number }>('SELECT id FROM libraries').map((l) => l.id);
 	for (const id of ids) queue.add(id);
-	if (!current) current = drain();
+	current ??= drain();
 	return current;
 }
 

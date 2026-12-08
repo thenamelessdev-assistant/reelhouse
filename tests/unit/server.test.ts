@@ -7,7 +7,7 @@ import { parseRange } from '../../src/lib/server/serve.ts';
 import { boundaries, decide, playlist } from '../../src/lib/server/stream/decide.ts';
 import { decodeText } from '../../src/lib/server/stream/subtitles.ts';
 import { hashPassword, loginBlocked, recordLogin, verifyPassword } from '../../src/lib/server/auth.ts';
-import type { MediaInfo } from '../../src/lib/server/probe.ts';
+import { playableDuration, toMediaInfo, type MediaInfo } from '../../src/lib/server/probe.ts';
 
 const info = (codec: string, audio: string, pixelFormat = 'yuv420p'): MediaInfo => ({
 	container: 'matroska', duration: 60, bitrate: 0,
@@ -21,10 +21,17 @@ const mode = (file: string, i: MediaInfo, quality: number | null = null) => deci
 test('playback mode', () => {
 	assert.equal(mode('a.mp4', info('h264', 'aac')), 'direct');
 	assert.equal(mode('a.mkv', info('h264', 'aac')), 'remux');
+	assert.equal(mode('a.ts', info('h264', 'aac')), 'transcode');
 	assert.equal(mode('a.mp4', info('h264', 'ac3')), 'remux');
 	assert.equal(mode('a.mkv', info('hevc', 'aac')), 'transcode');
 	assert.equal(mode('a.mp4', info('h264', 'aac', 'yuv420p10le')), 'transcode');
 	assert.equal(mode('a.mp4', info('h264', 'aac'), 720), 'transcode');
+});
+
+test('trailing audio does not stretch the playlist', () => {
+	const probed = toMediaInfo({ format: { duration: '32' }, streams: [{ codec_type: 'video', index: 0, tags: { DURATION: '00:00:20.000000000' } }] });
+	assert.equal(playableDuration(probed), 20);
+	assert.equal(playableDuration(info('h264', 'aac')), 60);
 });
 
 test('segments and playlist', () => {

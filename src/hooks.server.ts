@@ -24,7 +24,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 		if (pathname.startsWith('/api/') || pathname.startsWith('/images/')) return new Response('Unauthorized', { status: 401 });
 		redirect(303, userCount() === 0 ? '/setup' : '/login');
 	}
-	if ((pathname === '/admin' || pathname.startsWith('/admin/')) && !event.locals.user?.isAdmin) {
+	// Match the resolved route: the raw path may be percent-encoded (/%61dmin).
+	if (/^\/admin(\/|$)/.test(event.route.id ?? '') && !event.locals.user?.isAdmin) {
 		return new Response('Forbidden', { status: 403 });
 	}
 

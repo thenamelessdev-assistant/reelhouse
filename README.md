@@ -48,7 +48,7 @@ Reelhouse works without any key: series come from [TVmaze](https://www.tvmaze.co
 | Type | Recognised |
 | --- | --- |
 | Movie | `Title (Year).ext`, `Title.Year.1080p.ext`, or a `Title (Year)/` folder |
-| Episode | `S01E02`, `1x02`, `S01E01E02`, or `02 - Title` inside `Season 1/` |
+| Episode | `S01E02`, `1x02`, `S01E01E02`, or `02 - Title` inside `Season 1/`; season packs like `Show.S01.1080p/` work too |
 | Subtitles | `<video name>.srt`, `<video name>.en.srt`, `<video name>.hun.forced.srt`, or in a `Subs/` folder |
 
 Folders named `Extras`, `Featurettes`, `Trailers`, `Samples` and files ending in `-trailer` or `-sample` are skipped.
@@ -83,7 +83,7 @@ Finish the setup wizard right after the first start: until an admin exists, whoe
 | Forgotten password | `docker compose exec reelhouse node reset-password.js <username>` |
 | Back up | `docker compose stop`, copy `./config`, `docker compose start` |
 
-`./config` holds the database and artwork. The cache volume is disposable. Your media is never modified or deleted. If a drive is unmounted and a library looks empty, Reelhouse keeps its entries and watch history.
+`./config` holds the database and artwork. The cache volume is disposable. Your media is never modified or deleted. If a drive is unmounted and a library looks empty, Reelhouse keeps its entries and watch history. Watch history also comes back if a removed file reappears.
 
 ## Development
 

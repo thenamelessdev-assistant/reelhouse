@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseEpisode, parseSeasonFolder, parseTitle, subtitleTags } from '../../src/lib/server/parse.ts';
+import { parseEpisode, parseSeasonFolder, parseSeasonPack, parseTitle, subtitleTags } from '../../src/lib/server/parse.ts';
 
 test('movie titles and years', () => {
 	const cases: [string, string, number | null][] = [
@@ -33,6 +33,14 @@ test('episode numbers', () => {
 	assert.deepEqual(pick('Episode 5', 1), [1, 5, null, null]);
 	assert.equal(pick('Show 1920x1080'), null);
 	assert.equal(pick('just a video'), null);
+	assert.deepEqual(pick('Under_Show_S01E01'), [1, 1, null, null]);
+});
+
+test('season pack folders', () => {
+	assert.deepEqual(parseSeasonPack('Severance.S01.1080p.WEB-DL'), { name: 'Severance', season: 1 });
+	assert.deepEqual(parseSeasonPack('The Show (2020) Season 2'), { name: 'The Show (2020)', season: 2 });
+	assert.deepEqual(parseSeasonPack('Show.S03E01.720p'), { name: 'Show', season: 3 });
+	for (const name of ['Severance', 'S.W.A.T.', 'Se7en', 'Apollo S13x']) assert.equal(parseSeasonPack(name), null, name);
 });
 
 test('season folders and subtitle tags', () => {

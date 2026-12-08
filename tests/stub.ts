@@ -28,7 +28,7 @@ export function startStub(): Promise<{ url: string; close: () => void }> {
 				genres: [{ name: genre }], credits: { cast: [{ name: 'Stub Actor', character: 'Hero' }], crew: [{ job: 'Director', name: 'Stub Director' }] }
 			});
 		}
-		if (url.pathname === '/search/tv') return json({ results: [{ id: 9, name: 'Fake Show', first_air_date: '2020-01-01' }] });
+		if (url.pathname === '/search/tv') return json({ results: query !== 'Fake Show' ? [] : [{ id: 9, name: 'Fake Show', first_air_date: '2020-01-01' }] });
 		if (url.pathname === '/tv/9') return json({ name: 'Fake Show', first_air_date: '2020-01-01', overview: 'A show', genres: [{ name: 'Drama' }], poster_path: '/s.png', seasons: [{ season_number: 1, poster_path: '/s1.png' }] });
 		if (url.pathname === '/tv/9/season/1') return json({ episodes: [{ episode_number: 1, name: 'The Beginning', still_path: '/e1.png' }, { episode_number: 2, name: 'The Middle', still_path: '/e2.png' }] });
 		json({ status_message: 'not found' }, 404);

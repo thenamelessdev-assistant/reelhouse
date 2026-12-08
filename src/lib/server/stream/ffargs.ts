@@ -43,7 +43,7 @@ export function ffmpegArgs(job: Job, cuts: number[], start: number, outputPatter
 		}
 		filters.push(`scale=-2:trunc(min(${height}\\,ih)/2)*2`, job.accel === 'vaapi' ? 'format=nv12,hwupload' : 'format=yuv420p');
 		if (job.burnIndex !== null) {
-			args.push('-filter_complex', `[0:${info.video!.index}][0:${job.burnIndex}]overlay=eof_action=pass,${filters.join(',')}[v]`, '-map', '[v]');
+			args.push('-filter_complex', `[0:${info.video!.index}][0:${job.burnIndex}]overlay=x=(W-w)/2:y=H-h:eof_action=pass,${filters.join(',')}[v]`, '-map', '[v]');
 		} else {
 			args.push('-map', videoMap, '-vf', filters.join(','));
 		}

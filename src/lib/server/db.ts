@@ -85,6 +85,19 @@ const migrations = [
 		last_played_at INTEGER,
 		PRIMARY KEY (user_id, item_id)
 	);
+	`,
+	// Watch state of items whose files vanished, restored if they come back.
+	`
+	CREATE TABLE history (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		library_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+		key TEXT NOT NULL,
+		position REAL NOT NULL,
+		watched INTEGER NOT NULL,
+		favorite INTEGER NOT NULL,
+		last_played_at INTEGER,
+		PRIMARY KEY (user_id, library_id, key)
+	);
 	`
 ];
 

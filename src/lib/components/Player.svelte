@@ -42,6 +42,8 @@
 	};
 
 	function detach() {
+		// A torn-down video reports position 0, which must never be saved.
+		started = false;
 		hls?.destroy();
 		hls = null;
 		if (video) {
@@ -78,7 +80,6 @@
 		}
 		if (destroyed || mine !== attempt) return void endSession(next.sessionId);
 		detach();
-		started = false;
 		info = next;
 		duration = next.duration;
 		const start = position ?? (fromStart ? 0 : next.position);
@@ -108,7 +109,9 @@
 					if (!data.fatal) return;
 					if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 2) hls?.recoverMediaError();
 					else if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && data.response?.code === 404 && networkRetries++ < 1) void load(options, video.currentTime || start);
-					else fallback(data.response?.code === 503 ? 'The server is busy with other streams. Try again shortly.' : 'The stream stopped working.');
+					// Busy is not a playback failure: transcoding instead would only add load.
+					else if (data.response?.code === 503) fail('The server is busy with other streams. Try again shortly.');
+					else fallback('The stream stopped working.');
 				});
 				hls.loadSource(next.url);
 				hls.attachMedia(video);
@@ -127,17 +130,20 @@
 		showSubtitle();
 	}
 
+	function fail(message: string) {
+		time = video.currentTime || time;
+		error = message;
+		waiting = false;
+		detach();
+	}
+
 	/** One automatic retry with a full transcode before giving up. */
 	function fallback(message: string) {
 		const at = video.currentTime || time;
 		if (!forceTranscode) {
 			forceTranscode = true;
 			void load(current(), at);
-		} else {
-			error = message;
-			waiting = false;
-			detach();
-		}
+		} else fail(message);
 	}
 
 	const current = (): Options => ({

@@ -27,12 +27,18 @@ export interface MediaInfo {
 	container: string;
 	duration: number;
 	bitrate: number;
-	video: { index: number; codec: string; profile: string; pixelFormat: string; width: number; height: number; hdr: boolean } | null;
+	video: { index: number; codec: string; profile: string; pixelFormat: string; width: number; height: number; hdr: boolean; duration?: number } | null;
 	audio: AudioTrack[];
 	subtitles: SubtitleTrack[];
 }
 
 export const TEXT_SUBTITLES = new Set(['subrip', 'ass', 'ssa', 'webvtt', 'mov_text', 'text']);
+
+/** Accepts "12.5" or Matroska's "00:00:12.500000000". */
+const seconds = (value: string | undefined) => String(value ?? '').split(':').reduce((total, part) => total * 60 + Number(part), 0) || 0;
+
+/** How long there is picture: trailing audio would otherwise promise segments that never exist. */
+export const playableDuration = (info: MediaInfo) => Math.min(info.duration, info.video?.duration || info.duration);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function toMediaInfo(data: any): MediaInfo {
@@ -50,7 +56,8 @@ export function toMediaInfo(data: any): MediaInfo {
 					pixelFormat: video.pix_fmt ?? '',
 					width: video.width ?? 0,
 					height: video.height ?? 0,
-					hdr: ['smpte2084', 'arib-std-b67'].includes(video.color_transfer)
+					hdr: ['smpte2084', 'arib-std-b67'].includes(video.color_transfer),
+					duration: seconds(video.duration ?? video.tags?.DURATION)
 				}
 			: null,
 		audio: streams

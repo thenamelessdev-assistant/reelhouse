@@ -1,7 +1,7 @@
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.ts';
-import { all, run } from './db.ts';
+import { all, run, transaction } from './db.ts';
 import { scan, watchLibraries, type Library } from './scanner.ts';
 
 const inside = (child: string, parent: string) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
@@ -35,7 +35,11 @@ export async function addLibrary(name: string, kind: string, folder: string, cre
 }
 
 export function removeLibrary(id: number) {
-	run('DELETE FROM libraries WHERE id = ?', id);
+	transaction(() => {
+		run('DELETE FROM libraries WHERE id = ?', id);
+		// SQLite reuses ids, so a stale grant would open the next library added.
+		run('UPDATE users SET library_ids = (SELECT json_group_array(value) FROM json_each(users.library_ids) WHERE value != ?) WHERE library_ids IS NOT NULL', id);
+	});
 	watchLibraries();
 }
 

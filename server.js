@@ -16,7 +16,7 @@ const server = http.createServer((req, res) => {
 // Large files over slow links must not be cut off.
 server.requestTimeout = 0;
 
-const port = Number(process.env.PORT || 8096);
+const port = Number(process.env.PORT || 8097);
 server.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`Reelhouse listening on port ${port}`));
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

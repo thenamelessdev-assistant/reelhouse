@@ -14,8 +14,10 @@ export const actions = {
 		const password = String(form.get('password') ?? '').slice(0, 200);
 		const key = `${getClientAddress()}|${username.toLowerCase()}`;
 		if (loginBlocked(key)) return fail(429, { username, message: 'Too many attempts. Wait a few minutes.' });
+		// Counted before the slow hash, so parallel guesses cannot slip past the limit.
+		recordLogin(key, false);
 		const user = await authenticate(username, password);
-		recordLogin(key, !!user);
+		if (user) recordLogin(key, true);
 		if (!user) return fail(401, { username, message: 'Wrong username or password.' });
 		cookies.set(SESSION_COOKIE, createSession(user.id), sessionCookie(url, SESSION_DAYS));
 		redirect(303, '/');

@@ -44,7 +44,8 @@ export function decide(options: {
 	// A <video> element cannot switch audio tracks, so direct play only serves the first one.
 	const firstAudio = !audio || audio.index === info.audio[0]?.index;
 	if (videoOk && audioOk && firstAudio && caps.containers.includes(container(file))) return 'direct';
-	if (video.codec === 'h264' && plainPixels(info)) return 'remux';
+	// Stream-copy seeking is only frame-exact for these containers (MPEG-TS lands a keyframe late).
+	if (video.codec === 'h264' && plainPixels(info) && ['mkv', 'mp4'].includes(container(file))) return 'remux';
 	return 'transcode';
 }
 

@@ -4,7 +4,7 @@ import { getSetting } from './db.ts';
 import { episodeCode, getRow, itemFiles, neighbours } from './library.ts';
 import { log } from './log.ts';
 import { languageCode } from './parse.ts';
-import type { MediaInfo } from './probe.ts';
+import { playableDuration, type MediaInfo } from './probe.ts';
 import { boundaries, decide, pickAudio, QUALITIES, type Capabilities } from './stream/decide.ts';
 import type { Accel } from './stream/ffargs.ts';
 import { createSession, getSession, removeSession } from './stream/hls.ts';
@@ -37,6 +37,7 @@ export async function startPlayback(user: User, itemId: number, request: PlayReq
 	if (!info.video || !info.duration) throw new PlaybackError('This file has no playable video.');
 
 	const caps: Capabilities = { containers: strings(request.caps?.containers), video: strings(request.caps?.video), audio: strings(request.caps?.audio) };
+	const duration = playableDuration(info);
 	const quality = QUALITIES.find((q) => q === request.quality) ?? null;
 	const audio = pickAudio(info, languageCode(user.audioLanguage), request.audio ?? null);
 	const subtitles = await listSubtitles(file.path, info);
@@ -56,8 +57,8 @@ export async function startPlayback(user: User, itemId: number, request: PlayReq
 			try {
 				frames = await keyframes(file.id, file.path);
 				// Very sparse keyframes would mean huge segments and slow seeking.
-				const cuts = boundaries(info.duration, frames);
-				if (cuts.some((c, i) => (cuts[i + 1] ?? info.duration) - c > 30)) mode = 'transcode';
+				const cuts = boundaries(duration, frames);
+				if (cuts.some((c, i) => (cuts[i + 1] ?? duration) - c > 30)) mode = 'transcode';
 			} catch (error) {
 				log.warn(`${path.basename(file.path)}: ${(error as Error).message}; transcoding instead.`);
 				mode = 'transcode';
@@ -69,8 +70,8 @@ export async function startPlayback(user: User, itemId: number, request: PlayReq
 			file.id,
 			title,
 			{ file: file.path, info, mode: mode as 'remux' | 'transcode', audioIndex: audio?.index ?? null, quality, burnIndex: burn?.index ?? null, accel: getSetting('hwaccel', 'none') as Accel },
-			boundaries(info.duration, frames),
-			info.duration
+			boundaries(duration, frames),
+			duration
 		);
 		sessionId = session.id;
 		url = `/api/hls/${session.id}/index.m3u8`;
@@ -91,7 +92,7 @@ export async function startPlayback(user: User, itemId: number, request: PlayReq
 		fileId: file.id,
 		title,
 		subtitle: row.kind === 'episode' ? row.title : String(row.year ?? ''),
-		duration: info.duration,
+		duration: mode === 'direct' ? info.duration : duration,
 		position: row.position,
 		backHref: `/item/${row.id}`,
 		files: files.map((f) => {

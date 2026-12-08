@@ -79,6 +79,8 @@ export function decodeText(data: Buffer, language: string): string {
 	}
 }
 
+const converting = new Map<string, Promise<void>>();
+
 /** Converts to WebVTT once and returns the cached file. */
 export async function toVtt(video: string, subtitle: Subtitle): Promise<string> {
 	const source = subtitle.file ?? video;
@@ -87,7 +89,16 @@ export async function toVtt(video: string, subtitle: Subtitle): Promise<string> 
 	const key = Buffer.from(`${source}|${subtitle.id}|${mtimeMs}`);
 	const target = path.join(dir, `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.vtt`);
 	if (existsSync(target)) return target;
+	let job = converting.get(target);
+	if (!job) {
+		job = convert(source, video, subtitle, target).finally(() => converting.delete(target));
+		converting.set(target, job);
+	}
+	await job;
+	return target;
+}
 
+async function convert(source: string, video: string, subtitle: Subtitle, target: string) {
 	const unique = `${target}.${process.hrtime.bigint()}`;
 	let input = source;
 	const temp = `${unique}${subtitle.file ? path.extname(subtitle.file).toLowerCase() : ''}.in`;
@@ -99,11 +110,10 @@ export async function toVtt(video: string, subtitle: Subtitle): Promise<string> 
 		}
 		const format = subtitle.file ? ['-f', { '.srt': 'srt', '.vtt': 'webvtt', '.ass': 'ass', '.ssa': 'ass' }[path.extname(subtitle.file).toLowerCase()]!] : [];
 		const map = subtitle.file ? '0:s:0' : `0:${subtitle.index}`;
-		await exec(config.ffmpeg, ['-nostdin', '-v', 'error', ...format, '-i', inputArg(input), '-map', map, '-f', 'webvtt', '-y', unique], { timeout: 180_000 });
+		await exec(config.ffmpeg, ['-nostdin', '-v', 'error', ...format, '-i', inputArg(input), '-map', map, '-f', 'webvtt', '-y', unique], { timeout: 20 * 60_000 });
 		await rename(unique, target);
 	} finally {
 		await rm(temp, { force: true });
 		await rm(unique, { force: true });
 	}
-	return target;
 }

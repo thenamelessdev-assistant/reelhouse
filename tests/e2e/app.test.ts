@@ -1,7 +1,7 @@
 // Boots the production build and drives it over HTTP. Needs `npm run build` and ffmpeg.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -136,14 +136,21 @@ test('setup creates the admin, the libraries, and scans them', async () => {
 	assert.deepEqual(
 		titles.map((t) => `${t.kind}:${t.title}:${t.match_status}`),
 		[
+			'episode:Episode 1:unmatched',
 			'episode:The Beginning:matched',
 			'episode:The Middle:matched',
 			'movie:Broken Movie:unmatched',
 			'movie:Direct Movie:matched',
+			'movie:Folder One:unmatched',
+			'movie:Folder Two:unmatched',
 			'movie:Old Codec:unmatched',
 			'movie:Remux Movie:matched',
+			'movie:Split Film (CD 1):unmatched',
+			'movie:Split Film (CD 2):unmatched',
 			'season:Season 1:matched',
-			'series:Fake Show:matched'
+			'season:Season 2:matched',
+			'series:Fake Show:matched',
+			'series:Packed Show:unmatched'
 		],
 		output
 	);
@@ -241,12 +248,62 @@ test('restricted users only see their libraries', async () => {
 	assert.equal((await kid.json(`/api/play/${movie}`, { caps: CHROME })).status, 422);
 	assert.equal((await kid.get('/admin')).status, 403);
 	assert.equal((await kid.get('/admin/settings/__data.json')).status, 403);
+	for (const url of ['/%61dmin', '/%61dmin/logs', '/%61dmin/users/__data.json', '/admi%6E/settings']) assert.equal((await kid.get(url)).status, 403, url);
 	assert.equal((await kid.form('/admin/users?/create', { username: 'evil', password: 'password123', admin: 'on' })).status, 403);
 	assert.equal((await kid.form(`/item/${itemId('Fake Show')}?/refresh`, {})).status, 403);
 
 	// Another user's stream is not reachable.
 	const mine = await play(admin, itemId('Old Codec'));
 	assert.equal((await kid.get(mine.url)).status, 404);
+});
+
+test('removing a library revokes grants, so a reused id opens nothing', async () => {
+	const extra = path.join(media, 'extra');
+	const private_ = path.join(media, 'private');
+	mkdirSync(extra);
+	mkdirSync(private_);
+	await admin.form('/admin/libraries?/add', { name: 'Extra', kind: 'movies', path: extra });
+	const [{ id }] = query<{ id: number }>("SELECT id FROM libraries WHERE name = 'Extra'");
+	await admin.form('/admin/users?/create', { username: 'guest', password: 'password123', library: String(id) });
+	await admin.form('/admin/libraries?/remove', { id: String(id) });
+	await admin.form('/admin/libraries?/add', { name: 'Private', kind: 'movies', path: private_ });
+	assert.equal(query<{ id: number }>("SELECT id FROM libraries WHERE name = 'Private'")[0].id, id, 'precondition: SQLite reused the id');
+	assert.equal(query<{ library_ids: string }>("SELECT library_ids FROM users WHERE username = 'guest'")[0].library_ids, '[]');
+	await admin.form('/admin/libraries?/remove', { id: String(id) });
+	await idle();
+});
+
+test('parallel password guesses are throttled', async () => {
+	const statuses = await Promise.all(Array.from({ length: 30 }, () => client().form('/login', { username: 'nobody', password: 'wrong-password' }).then((r) => r.status)));
+	assert.equal(statuses.filter((s) => s === 401).length, 10);
+	assert.equal(statuses.filter((s) => s === 429).length, 20);
+});
+
+test('watch history returns with a file that was temporarily gone', async () => {
+	const episode = () => itemId('The Middle');
+	await admin.json('/api/userdata', { itemId: episode(), watched: true });
+	const file = `${media}/shows/Fake Show/Season 1/Fake Show S01E02.mkv`;
+	renameSync(file, `${root}/away.mkv`);
+	await admin.form('/admin?/scan', {});
+	await idle();
+	assert.equal(episode(), undefined);
+	renameSync(`${root}/away.mkv`, file);
+	await admin.form('/admin?/scan', {});
+	await idle();
+	assert.equal(query<{ watched: number }>(`SELECT watched FROM userdata WHERE item_id = ${episode()} AND user_id = 1`)[0]?.watched, 1);
+
+	// A link into an offline drive keeps its entry.
+	renameSync(file, `${root}/offline.mkv`);
+	symlinkSync(`${root}/offline.mkv`, file);
+	await admin.form('/admin?/scan', {});
+	await idle();
+	const before = episode();
+	renameSync(`${root}/offline.mkv`, `${root}/unplugged.mkv`);
+	await admin.form('/admin?/scan', {});
+	await idle();
+	assert.equal(episode(), before);
+	unlinkSync(file);
+	renameSync(`${root}/unplugged.mkv`, file);
 });
 
 test('cross-site form posts are rejected', async () => {

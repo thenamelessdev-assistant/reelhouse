@@ -182,17 +182,20 @@ const sessions = new Map<string, Session>();
 const maxTranscodes = () => Math.max(1, Number(getSetting('max_transcodes', '2')) || 2);
 
 function makeRoom(next: Session) {
-	const others = [...sessions.values()].filter((s) => s !== next && s.running).sort((a, b) => a.lastAccess - b.lastAccess);
+	const mode = next.job.mode;
+	// Remuxing copies the video and is far cheaper, so it has its own, higher limit.
+	const limit = mode === 'remux' ? maxTranscodes() * 4 : maxTranscodes();
+	const others = [...sessions.values()].filter((s) => s !== next && s.running && s.job.mode === mode).sort((a, b) => a.lastAccess - b.lastAccess);
 	let active = others.length;
 	for (const s of others) {
-		if (active < maxTranscodes()) return;
+		if (active < limit) return;
 		// A session that has not been asked for anything in a while is paused or abandoned.
 		if (Date.now() - s.lastAccess > 15_000 || s.userId === next.userId) {
 			s.stop();
 			active--;
 		}
 	}
-	if (active >= maxTranscodes()) throw new Busy('The server is already running as many streams as it allows.');
+	if (active >= limit) throw new Busy('The server is already running as many streams as it allows.');
 }
 
 export function createSession(userId: number, fileId: number, title: string, job: Job, cuts: number[], duration: number): Session {

@@ -16,6 +16,8 @@ interface Item {
 	title: string;
 	year: number | null;
 	folder: string | null;
+	key: string;
+	poster: string | null;
 	provider: ProviderId | null;
 	provider_id: string | null;
 	match_status: string;
@@ -128,17 +130,27 @@ export async function refreshItem(itemId: number, chosen?: { provider: ProviderI
 	const manual = chosen ?? (item.match_status === 'manual' && item.provider && item.provider_id ? { provider: item.provider, id: item.provider_id } : undefined);
 	let provider: Provider | null = manual ? providerById(manual.provider) : null;
 	let id: string | null = manual?.id ?? null;
-	if (!manual && online()) {
-		if (nfo?.tmdbId && providerById('tmdb')) {
-			provider = providerById('tmdb');
-			id = nfo.tmdbId;
-		} else if (!nfo) {
-			provider = defaultProvider(item.kind);
-			const results = provider ? await provider.search(item.kind, item.title, item.year) : [];
-			id = bestMatch(results, item.title, item.year)?.id ?? null;
+	const disc = /:cd(\d)$/.exec(item.key)?.[1];
+	const wanted = disc ? item.title.replace(/ \(CD \d\)$/, '') : item.title;
+	let remote: Metadata | null = null;
+	let offline: unknown = null;
+	try {
+		if (!manual && online()) {
+			if (nfo?.tmdbId && providerById('tmdb')) {
+				provider = providerById('tmdb');
+				id = nfo.tmdbId;
+			} else if (!nfo) {
+				provider = defaultProvider(item.kind);
+				const results = provider ? await provider.search(item.kind, wanted, item.year) : [];
+				id = bestMatch(results, wanted, item.year)?.id ?? null;
+			}
 		}
+		remote = provider && id ? await provider.details(item.kind, id) : null;
+	} catch (error) {
+		// Never overwrite metadata we already have; a brand new item still gets its local artwork.
+		if (chosen || item.provider || item.poster) throw error;
+		offline = error;
 	}
-	const remote = provider && id ? await provider.details(item.kind, id) : null;
 	if (chosen && !remote) throw new Error('The selected title could not be loaded.');
 
 	// A manual pick replaces nfo text; otherwise what the user wrote in the nfo wins.
@@ -149,6 +161,7 @@ export async function refreshItem(itemId: number, chosen?: { provider: ProviderI
 		}
 	}
 	const merged: Metadata = { title: item.title, year: item.year, ...remote, ...local };
+	if (disc && !merged.title.endsWith(`(CD ${disc})`)) merged.title += ` (CD ${disc})`;
 	let poster = localPoster ?? (await downloadImage(remote?.posterUrl));
 	const backdrop = localBackdrop ?? (await downloadImage(remote?.backdropUrl));
 	if (!poster && item.kind === 'movie') {
@@ -158,10 +171,11 @@ export async function refreshItem(itemId: number, chosen?: { provider: ProviderI
 	save(item, merged, {
 		provider: remote ? provider!.id : null,
 		providerId: remote ? id : null,
-		status: remote && manual ? 'manual' : remote || nfo ? 'matched' : 'unmatched',
+		status: offline ? 'pending' : remote && manual ? 'manual' : remote || nfo ? 'matched' : 'unmatched',
 		poster,
 		backdrop
 	});
+	if (offline) throw offline;
 	if (item.kind === 'series') {
 		run("UPDATE items SET match_status = 'pending' WHERE series_id = ? AND kind IN ('season', 'episode')", item.id);
 		await refreshEpisodes(item.id);
