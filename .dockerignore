@@ -1,0 +1,9 @@
+node_modules
+.svelte-kit
+build
+.git
+config
+cache
+media
+dev-data
+.env

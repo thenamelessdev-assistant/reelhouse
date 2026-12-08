@@ -1,0 +1,27 @@
+services:
+  reelhouse:
+    build: .
+    image: reelhouse:latest
+    container_name: reelhouse
+    restart: unless-stopped
+    ports:
+      - '${REELHOUSE_PORT:-8097}:8097'
+    environment:
+      # Owner of your media files (run `id` to find yours).
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Etc/UTC}
+      # Optional; can also be entered in the setup wizard.
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+    volumes:
+      - ./config:/config
+      - cache:/cache
+      # Put movies in ./media/movies and series in ./media/shows,
+      # or point MEDIA_PATH at the folder you already have.
+      - ${MEDIA_PATH:-./media}:/media
+    # Hardware transcoding (Intel/AMD): uncomment, then enable VAAPI in Admin → Settings.
+    # devices:
+    #   - /dev/dri:/dev/dri
+
+volumes:
+  cache:
