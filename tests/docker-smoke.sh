@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The install path from the README, against a real container: up, set up, drop files in, play.
 set -euo pipefail
+trap 'echo "failed at line $LINENO: $BASH_COMMAND"' ERR
 cd "$(dirname "$0")/.."
 base=http://127.0.0.1:8097
 jar=$(mktemp)
@@ -38,6 +39,10 @@ docker compose exec -T -u 1000 reelhouse node reset-password.js smoke | grep -q 
 
 # Data survives a restart.
 docker compose restart
-docker compose up -d --wait
-test "$(titles | wc -l)" = 2
+# --wait can see the pre-restart "healthy" state, so ask the server itself.
+curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$base/api/health"
+echo
+found=$(titles | wc -l)
+echo "titles after restart: $found"
+test "$found" = 2
 echo "Docker smoke test passed"
