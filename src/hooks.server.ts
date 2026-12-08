@@ -2,6 +2,8 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { SESSION_COOKIE, sessionUser, userCount } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db.ts';
+import { canWatchLive, startLiveRefresh } from '#lib/server/livetv/channels.ts';
+import { startLiveStreaming } from '#lib/server/livetv/stream.ts';
 import { log } from '#lib/server/log.ts';
 import { startBackground } from '#lib/server/scanner.ts';
 import { startStreaming } from '#lib/server/stream/hls.ts';
@@ -10,6 +12,8 @@ export const init: ServerInit = () => {
 	db();
 	startStreaming();
 	startBackground();
+	startLiveStreaming();
+	startLiveRefresh();
 };
 
 // Everything not listed here needs a signed-in user.
@@ -27,6 +31,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Match the resolved route: the raw path may be percent-encoded (/%61dmin).
 	if (/^\/admin(\/|$)/.test(event.route.id ?? '') && !event.locals.user?.isAdmin) {
 		return new Response('Forbidden', { status: 403 });
+	}
+
+	// One check for every Live TV page and endpoint, so a new one cannot forget it.
+	if (/^\/(api\/)?live(\/|$)/.test(event.route.id ?? '') && !canWatchLive(event.locals.user)) {
+		return new Response('Not found', { status: 404 });
 	}
 
 	const response = await resolve(event);

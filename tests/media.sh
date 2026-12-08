@@ -23,4 +23,7 @@ for f in "Split Film (2003)/Split.Film.2003.CD1.mp4" "Split Film (2003)/Split.Fi
 done
 mkdir -p "$dir/shows/Packed.Show.S02.1080p.WEB-DL"
 cp "$dir/shows/Fake Show/Season 1/Fake Show S01E01.mkv" "$dir/shows/Packed.Show.S02.1080p.WEB-DL/Packed_Show_S02E01.mkv"
+# Live TV sources served by the stub: browser-friendly video and an old broadcast codec.
+make "$dir/iptv/h264.ts" 60 libx264 ac3
+make "$dir/iptv/mpeg2.ts" 60 mpeg2video mp2
 printf 'not a video' > "$dir/movies/Broken Movie (2010).mkv"

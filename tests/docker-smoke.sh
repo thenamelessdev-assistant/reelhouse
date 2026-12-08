@@ -35,6 +35,25 @@ for id in $(titles); do
 	echo "played item $id: $(node -pe 'JSON.parse(process.argv[1]).mode' "$response")"
 done
 
+# Live restreaming with the image's own ffmpeg, from a playlist served inside the container.
+docker compose exec -T -u 1000 reelhouse sh -c 'ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24:duration=60 -f lavfi -i sine=duration=60 -c:v libx264 -g 48 -pix_fmt yuv420p -c:a ac3 -shortest /tmp/live.ts'
+docker compose exec -d -u 1000 reelhouse node -e '
+	const http = require("http"), fs = require("fs");
+	http.createServer((q, r) => {
+		if (q.url === "/list.m3u") return r.end("#EXTM3U\n#EXTINF:-1,Smoke Channel\nhttp://127.0.0.1:9999/live.ts\n");
+		fs.createReadStream("/tmp/live.ts").pipe(r);
+	}).listen(9999);
+'
+sleep 2
+test "$(post --data 'enabled=on&source=url&url=http://127.0.0.1:9999/list.m3u' "$base/admin/livetv?/save")" = 200
+channel=$(curl -fsS -b "$jar" "$base/live" | grep -oE 'href="/live/[0-9]+"' | grep -oE '[0-9]+' | head -1)
+live=$(curl -fsS -b "$jar" -H "origin: $base" -H 'content-type: application/json' --data '{}' "$base/api/live/$channel")
+url=$(node -pe 'JSON.parse(process.argv[1]).url' "$live")
+segment=$(curl -fsS -b "$jar" "$base$url" | grep -m1 '\.ts$')
+curl -fsS -b "$jar" "$base${url%index.m3u8}$segment" -o "$tmp/live-segment.ts"
+test "$(stat -c %s "$tmp/live-segment.ts")" -gt 10000
+echo "played live channel"
+
 # Data survives a restart.
 docker compose restart
 # --wait can see the pre-restart "healthy" state, so ask the server itself.

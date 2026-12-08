@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { listLibraries } from '#lib/server/admin.ts';
 import { createUser, listUsers, setPassword, validateCredentials, validatePassword } from '#lib/server/auth.ts';
 import { get, run } from '#lib/server/db.ts';
+import { leaveAll } from '#lib/server/livetv/stream.ts';
 import { removeUserSessions } from '#lib/server/stream/hls.ts';
 
 const admin = (locals: App.Locals) => {
@@ -10,7 +11,7 @@ const admin = (locals: App.Locals) => {
 
 export const load = ({ locals }) => ({
 	me: locals.user!.id,
-	users: listUsers().map((u) => ({ id: u.id, username: u.username, isAdmin: u.isAdmin, libraryIds: u.storedLibraryIds })),
+	users: listUsers().map((u) => ({ id: u.id, username: u.username, isAdmin: u.isAdmin, libraryIds: u.storedLibraryIds, liveTv: u.storedLiveTv })),
 	list: listLibraries().map((l) => ({ id: l.id, name: l.name }))
 });
 
@@ -26,7 +27,7 @@ export const actions = {
 		const problem = validateCredentials(username, password);
 		if (problem) return fail(400, { message: problem });
 		if (get('SELECT 1 FROM users WHERE username = ?', username)) return fail(400, { message: 'That username is taken.' });
-		await createUser(username, password, form.has('admin'), chosenLibraries(form));
+		await createUser(username, password, form.has('admin'), chosenLibraries(form), form.has('live_tv'));
 		return { saved: `Created ${username}.` };
 	},
 	update: async ({ locals, request }) => {
@@ -41,9 +42,10 @@ export const actions = {
 		}
 		// You cannot demote yourself, so at least one admin always remains.
 		const isAdmin = id === locals.user!.id || form.has('admin');
-		run('UPDATE users SET is_admin = ?, library_ids = ? WHERE id = ?', isAdmin ? 1 : 0, libraries ? JSON.stringify(libraries) : null, id);
+		run('UPDATE users SET is_admin = ?, library_ids = ?, live_tv = ? WHERE id = ?', isAdmin ? 1 : 0, libraries ? JSON.stringify(libraries) : null, form.has('live_tv') || id === locals.user!.id ? 1 : 0, id);
 		if (password && id !== locals.user!.id) await setPassword(id, password);
 		removeUserSessions(id);
+		leaveAll(id);
 		return { saved: 'User updated.' };
 	},
 	remove: async ({ locals, request }) => {
@@ -51,6 +53,7 @@ export const actions = {
 		const id = Number((await request.formData()).get('id'));
 		if (id === locals.user!.id) return fail(400, { message: 'You cannot delete your own account.' });
 		removeUserSessions(id);
+		leaveAll(id);
 		run('DELETE FROM users WHERE id = ?', id);
 		return { saved: 'User deleted.' };
 	}

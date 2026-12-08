@@ -15,6 +15,7 @@ export interface User {
 	audioLanguage: string;
 	subtitleLanguage: string;
 	autoplay: boolean;
+	liveTv: boolean;
 }
 
 interface UserRow {
@@ -26,6 +27,7 @@ interface UserRow {
 	audio_language: string;
 	subtitle_language: string;
 	autoplay: number;
+	live_tv: number;
 }
 
 const toUser = (r: UserRow): User => ({
@@ -35,7 +37,8 @@ const toUser = (r: UserRow): User => ({
 	libraryIds: r.is_admin || !r.library_ids ? null : JSON.parse(r.library_ids),
 	audioLanguage: r.audio_language,
 	subtitleLanguage: r.subtitle_language,
-	autoplay: !!r.autoplay
+	autoplay: !!r.autoplay,
+	liveTv: !!(r.is_admin || r.live_tv)
 });
 
 export async function hashPassword(password: string) {
@@ -64,11 +67,11 @@ export function validatePassword(password: string): string | null {
 
 export const userCount = () => get<{ n: number }>('SELECT COUNT(*) AS n FROM users')!.n;
 
-export async function createUser(username: string, password: string, isAdmin: boolean, libraryIds: number[] | null = null) {
+export async function createUser(username: string, password: string, isAdmin: boolean, libraryIds: number[] | null = null, liveTv = true) {
 	const hash = await hashPassword(password);
 	const result = run(
-		'INSERT INTO users (username, password_hash, is_admin, library_ids, created_at) VALUES (?, ?, ?, ?, ?)',
-		username, hash, isAdmin ? 1 : 0, libraryIds ? JSON.stringify(libraryIds) : null, Date.now()
+		'INSERT INTO users (username, password_hash, is_admin, library_ids, live_tv, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+		username, hash, isAdmin ? 1 : 0, libraryIds ? JSON.stringify(libraryIds) : null, liveTv ? 1 : 0, Date.now()
 	);
 	return Number(result.lastInsertRowid);
 }
@@ -83,7 +86,7 @@ export async function createFirstAdmin(username: string, password: string): Prom
 	});
 }
 
-export const listUsers = () => all<UserRow>('SELECT * FROM users ORDER BY username').map((r) => ({ ...toUser(r), storedLibraryIds: r.library_ids ? (JSON.parse(r.library_ids) as number[]) : null }));
+export const listUsers = () => all<UserRow>('SELECT * FROM users ORDER BY username').map((r) => ({ ...toUser(r), storedLiveTv: !!r.live_tv, storedLibraryIds: r.library_ids ? (JSON.parse(r.library_ids) as number[]) : null }));
 
 export async function setPassword(userId: number, password: string) {
 	const hash = await hashPassword(password);

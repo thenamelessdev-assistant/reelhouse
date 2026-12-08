@@ -87,7 +87,7 @@ async function inspect(url: string) {
 
 before(async () => {
 	execFileSync('bash', ['tests/media.sh', media], { stdio: 'inherit' });
-	stub = await startStub();
+	stub = await startStub(media);
 	server = spawn('node', ['server.js'], {
 		env: {
 			...process.env,
@@ -96,6 +96,7 @@ before(async () => {
 			CACHE_DIR: path.join(root, 'cache'),
 			MEDIA_DIR: media,
 			TMDB_URL: stub.url,
+			IPTV_URL: `${stub.url}/iptv`,
 			TMDB_IMAGE_URL: `${stub.url}/img`,
 			TMDB_API_KEY: 'test'
 		}
@@ -326,6 +327,76 @@ test('rescans follow renames and deletions but survive a vanished drive', async 
 	await idle();
 	assert.equal(itemId('Direct Movie'), before);
 	renameSync(`${media}/unmounted`, `${media}/movies`);
+});
+
+const channelId = (name: string) => query<{ id: number }>(`SELECT id FROM channels WHERE name = '${name}'`)[0]?.id;
+
+async function tune(who: Client, name: string) {
+	return who.json(`/api/live/${channelId(name)}`, {});
+}
+
+async function firstSegment(who: Client, url: string) {
+	const playlist = await who.get(url);
+	assert.equal(playlist.status, 200, output.slice(-2000));
+	const segment = /^\d+\.ts$/m.exec(await playlist.text())![0];
+	return inspect(url.replace('index.m3u8', segment));
+}
+
+test('live TV: channels are fetched, listed and protected', async () => {
+	assert.equal((await admin.get('/live')).status, 404, 'off until enabled');
+	const saved = await admin.form('/admin/livetv?/save', { enabled: 'on', source: 'iptv-org', countries: 'us', max_channels: '4' });
+	assert.equal(saved.status, 200, await saved.clone().text());
+	assert.deepEqual(query<{ name: string }>('SELECT name FROM channels ORDER BY position').map((c) => c.name), ['Stub News', 'Old Codec TV', 'Backup Channel', 'Picky Channel', 'Dead Channel']);
+	const list = await (await admin.get('/live?group=News')).text();
+	assert.match(list, /Stub News/);
+	assert.doesNotMatch(list, /Picky Channel/);
+	assert.doesNotMatch(list, /live\/h264/, 'stream addresses stay on the server');
+	assert.doesNotMatch(await (await admin.get(`/live/${channelId('Stub News')}`)).text(), /h264\.ts/);
+
+	await admin.json('/api/live/favorite', { id: channelId('Picky Channel'), favorite: true });
+	await admin.form('/admin/livetv?/save', { enabled: 'on', source: 'iptv-org', countries: 'us', max_channels: '4' });
+	assert.match(await (await admin.get('/live?favorites=1')).text(), /Picky Channel/, 'favorites survive a refresh');
+
+	const failed = await admin.form('/admin/livetv?/save', { enabled: 'on', source: 'iptv-org', countries: 'zz', max_channels: '4' });
+	assert.equal(failed.status, 502);
+	assert.equal(query('SELECT * FROM channels').length, 5, 'a failed refresh keeps the old list');
+	await admin.form('/admin/livetv?/save', { enabled: 'on', source: 'iptv-org', countries: 'us', max_channels: '4' });
+
+	// The restricted account from earlier was not granted Live TV.
+	const kid = client();
+	execFileSync('node', ['reset-password.js', 'kid'], { env: { ...process.env, CONFIG_DIR: path.join(root, 'config') } });
+	const printed = execFileSync('node', ['reset-password.js', 'kid'], { env: { ...process.env, CONFIG_DIR: path.join(root, 'config') } }).toString();
+	await kid.form('/login', { username: 'kid', password: /for kid: (\S+)/.exec(printed)![1] });
+	assert.equal((await kid.get('/')).status, 200);
+	for (const url of ['/live', '/%6Cive', `/live/${channelId('Stub News')}`]) assert.equal((await kid.get(url)).status, 404, url);
+	assert.equal((await tune(kid, 'Stub News')).status, 404);
+	assert.equal((await kid.get('/admin/livetv')).status, 403);
+});
+
+test('live TV: plays, converts, falls back, and cleans up', async () => {
+	for (const name of ['Stub News', 'Old Codec TV', 'Backup Channel', 'Picky Channel']) {
+		const response = await tune(admin, name);
+		assert.equal(response.status, 200, `${name}: ${await response.clone().text()}\n${output.slice(-2000)}`);
+		const { url, sessionId, viewer } = (await response.json()) as { url: string; sessionId: string; viewer: string };
+		const segment = await firstSegment(admin, url);
+		assert.match(segment.codecs, /h264/, name);
+		assert.match(segment.codecs, /aac/, name);
+		assert.equal((await admin.get(url.replace('index.m3u8', '..%2f..%2freelhouse.db'))).status, 404);
+		await admin.json(`/api/live/${sessionId}/${viewer}`, {});
+		assert.equal((await admin.get(url)).status, 404, 'the stream stops when its last viewer leaves');
+	}
+	const dead = await tune(admin, 'Dead Channel');
+	assert.equal(dead.status, 502);
+	assert.match(((await dead.json()) as { message: string }).message, /not responding/);
+});
+
+test('live TV: viewers of one channel share a stream', async () => {
+	const [a, b] = (await Promise.all([tune(admin, 'Stub News'), tune(admin, 'Stub News')].map(async (r) => (await r).json()))) as { url: string; sessionId: string; viewer: string }[];
+	assert.equal(a.sessionId, b.sessionId);
+	await admin.json(`/api/live/${a.sessionId}/${a.viewer}`, {});
+	assert.equal((await admin.get(b.url)).status, 200, 'the other viewer keeps watching');
+	await admin.form('/admin/livetv?/save', { source: 'iptv-org', countries: 'us' });
+	assert.equal((await admin.get(b.url)).status, 404, 'turning Live TV off stops streams');
 });
 
 test('the password reset script issues a working password', async () => {

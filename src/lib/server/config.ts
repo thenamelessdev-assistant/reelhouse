@@ -13,6 +13,7 @@ export const config = {
 	tmdbUrl: process.env.TMDB_URL || 'https://api.themoviedb.org/3',
 	tmdbImageUrl: process.env.TMDB_IMAGE_URL || 'https://image.tmdb.org/t/p',
 	tvmazeUrl: process.env.TVMAZE_URL || 'https://api.tvmaze.com',
+	iptvUrl: process.env.IPTV_URL || 'https://iptv-org.github.io/iptv',
 	wikipediaUrl: process.env.WIKIPEDIA_URL || 'https://en.wikipedia.org'
 };
 

@@ -26,9 +26,17 @@
 			<input type="hidden" name="id" value={s.id} />
 			<button class="danger">Stop</button>
 		</form>
-	{:else}
-		<p class="muted">No converted streams are active. Direct play does not appear here.</p>
 	{/each}
+	{#each data.live as s (s.id)}
+		<form method="POST" action="?/stop" class="row spread" use:enhance>
+			<span>{s.viewers} · {s.name} <span class="muted">(Live TV{s.transcoding ? ', transcode' : ''})</span></span>
+			<input type="hidden" name="id" value={s.id} />
+			<button class="danger">Stop</button>
+		</form>
+	{/each}
+	{#if !data.streams.length && !data.live.length}
+		<p class="muted">No converted streams are active. Direct play does not appear here.</p>
+	{/if}
 </section>
 
 {#if data.unmatched.length}

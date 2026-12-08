@@ -8,7 +8,7 @@ RUN npm run build
 FROM node:24-trixie-slim
 # VAAPI drivers enable optional hardware transcoding on Intel and AMD GPUs.
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ffmpeg mesa-va-drivers \
+	&& apt-get install -y --no-install-recommends ffmpeg ca-certificates mesa-va-drivers \
 	&& if [ "$(dpkg --print-architecture)" = amd64 ]; then apt-get install -y --no-install-recommends intel-media-va-driver; fi \
 	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /app

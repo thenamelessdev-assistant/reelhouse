@@ -5,6 +5,7 @@ import { createFirstAdmin, createSession, SESSION_COOKIE, SESSION_DAYS, userCoun
 import { config } from '#lib/server/config.ts';
 import { sessionCookie } from '#lib/server/cookie.ts';
 import { getSetting, setSetting } from '#lib/server/db.ts';
+import { defaultCountry, parseCountries, refreshChannels } from '#lib/server/livetv/channels.ts';
 import { tmdb } from '#lib/server/metadata/tmdb.ts';
 
 export const load = ({ locals }) => {
@@ -12,6 +13,7 @@ export const load = ({ locals }) => {
 	if (hasUsers && (!locals.user?.isAdmin || getSetting('setup_done') === '1')) redirect(303, '/');
 	return {
 		step: hasUsers ? 2 : 1,
+		country: defaultCountry(),
 		movies: path.join(config.mediaDir, 'movies'),
 		shows: path.join(config.mediaDir, 'shows')
 	};
@@ -42,6 +44,10 @@ export const actions = {
 			}
 		}
 		setSetting('online_metadata', form.has('online') ? '1' : '0');
+		const countries = parseCountries(String(form.get('countries') ?? ''));
+		if (form.has('livetv') && !countries) return fail(400, { message: 'Live TV: enter two-letter country codes, like us or hu.' });
+		setSetting('livetv_enabled', form.has('livetv') ? '1' : '0');
+		if (countries) setSetting('livetv_countries', countries.join(', '));
 		for (const [kind, label] of [['movies', 'Movies'], ['shows', 'TV Shows']] as const) {
 			const folder = String(form.get(`${kind}_path`) ?? '').trim();
 			if (!form.has(kind) || listLibraries().some((l) => l.path === path.resolve(folder))) continue;
@@ -49,6 +55,8 @@ export const actions = {
 			if (problem) return fail(400, { message: `${label}: ${problem}` });
 		}
 		setSetting('setup_done', '1');
+		// Runs in the background; setup does not wait for the download.
+		if (form.has('livetv')) void refreshChannels();
 		redirect(303, '/');
 	}
 };

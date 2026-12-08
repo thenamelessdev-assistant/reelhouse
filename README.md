@@ -1,6 +1,6 @@
 # Reelhouse
 
-A self-hosted movie and series library in the spirit of Jellyfin, built with SvelteKit. Start it, run the setup wizard, drop videos in a folder.
+A self-hosted movie, series and live TV library in the spirit of Jellyfin, built with SvelteKit. Start it, run the setup wizard, drop videos in a folder.
 
 ## Quick start
 
@@ -33,6 +33,18 @@ New files appear on their own, usually within a minute.
 
 Reelhouse works without any key: series come from [TVmaze](https://www.tvmaze.com), movies get a poster and summary from Wikipedia. A free [TMDB API key](https://www.themoviedb.org/settings/api) adds genres, cast, backdrops and ratings for movies. Paste it into the setup wizard or later under **Admin → Settings**; existing titles are refreshed.
 
+## Live TV
+
+Tick **Add free public TV channels** in the setup wizard and enter your country codes (for example `us, hu`). If you are updating an existing server, Live TV turns on by itself with channels for your metadata language's country; change that under **Admin → Live TV**.
+
+- Channels come from the community-run [iptv-org](https://github.com/iptv-org/iptv) list and refresh daily. Many are offline, part-time or only work inside their own country. Expect a sizeable share not to play.
+- To use your own provider or a tuner (HDHomeRun, Tvheadend), choose **My own M3U playlist**. Only HTTP and HTTPS streams are supported.
+- The server restreams each channel through ffmpeg, so any browser can play it and stream addresses stay private. A channel takes a few seconds to start. H.264 channels are only repackaged; others are transcoded and count toward the transcode limit.
+- Viewers of the same channel share one connection to the source.
+- Accounts limited to certain libraries need **Can watch Live TV** ticked under Admin → Users if they were created before Live TV existed.
+
+There is no programme guide or recording. Only use playlists you are allowed to watch.
+
 ## What it does
 
 - **Libraries:** movies and series, automatic scanning, folder watching, multiple versions of one movie, multi-episode files, specials
@@ -41,7 +53,7 @@ Reelhouse works without any key: series come from [TVmaze](https://www.tvmaze.co
 - **Subtitles:** embedded and external (`.srt`, `.ass`, `.vtt`), legacy encodings converted, picture subtitles (PGS/VobSub) burned in
 - **Watching:** resume, continue watching, next up, autoplay next episode, watched marks, favorites, keyboard shortcuts
 - **Users:** admin and regular accounts, per-user library access, language preferences
-- **Admin:** active streams, logs, unmatched and unreadable files
+- **Admin:** active streams, Live TV sources, logs, unmatched and unreadable files
 
 ## File naming
 
@@ -55,7 +67,9 @@ Folders named `Extras`, `Featurettes`, `Trailers`, `Samples` and files ending in
 
 ## Player shortcuts
 
-`Space`/`K` play or pause · `←`/`→` or `J`/`L` 10 seconds · `↑`/`↓` volume · `F` fullscreen · `M` mute · `C` subtitles · `N` next episode · `Esc` back
+Live TV: `N`/`PageUp` next channel · `P`/`PageDown` previous · `Esc` back
+
+Movies and series: `Space`/`K` play or pause · `←`/`→` or `J`/`L` 10 seconds · `↑`/`↓` volume · `F` fullscreen · `M` mute · `C` subtitles · `N` next episode · `Esc` back
 
 ## Hardware transcoding
 
@@ -103,6 +117,7 @@ tests/docker-smoke.sh   # needs Docker; run in a clean checkout, it writes to ./
 | `src/lib/server/scanner.ts`, `parse.ts` | Finding files and reading their names |
 | `src/lib/server/metadata/` | Providers and matching |
 | `src/lib/server/stream/` | Playback decision, ffmpeg, HLS sessions, subtitles |
+| `src/lib/server/livetv/` | Channel lists and live restreaming |
 | `src/lib/server/library.ts` | Queries, access control, watch state |
 | `src/routes/` | Pages and API |
 
@@ -110,8 +125,8 @@ Stack: SvelteKit 3, Svelte 5, Node's built-in SQLite, hls.js, ffmpeg. No runtime
 
 ## Not included
 
-No mobile or TV apps, Chromecast/DLNA, live TV, music or photos, trickplay thumbnails, intro skipping, or subtitle downloading.
+No mobile or TV apps, Chromecast/DLNA, TV programme guide or recording, music or photos, trickplay thumbnails, intro skipping, or subtitle downloading.
 
 ## Credits
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. TVmaze and Wikipedia content is CC BY-SA. MIT licensed.
+This product uses the TMDB API but is not endorsed or certified by TMDB. TVmaze and Wikipedia content is CC BY-SA. Public channel lists are from iptv-org. MIT licensed.

@@ -8,7 +8,7 @@
 {#if form?.saved}<p class="success" role="status">{form.saved}</p>{/if}
 {#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
 
-{#snippet access(selected: number[] | null)}
+{#snippet access(selected: number[] | null, liveTv: boolean)}
 	<fieldset class="row">
 		<legend>Access</legend>
 		<label class="check"><input type="checkbox" name="all" checked={selected === null} /> All libraries</label>
@@ -17,6 +17,7 @@
 			<label class="check"><input type="checkbox" name="library" value={library.id} checked={selected?.includes(library.id)} /> {library.name}</label>
 		{/each}
 	</fieldset>
+	<label class="check"><input type="checkbox" name="live_tv" checked={liveTv} /> Can watch Live TV</label>
 {/snippet}
 
 {#each data.users as user (user.id)}
@@ -34,7 +35,7 @@
 			<input type="hidden" name="id" value={user.id} />
 			{#if user.id !== data.me}
 				<label class="check"><input type="checkbox" name="admin" checked={user.isAdmin} /> Administrator (sees everything)</label>
-				{@render access(user.libraryIds)}
+				{@render access(user.libraryIds, user.liveTv)}
 				<label>New password <input type="password" name="password" autocomplete="new-password" placeholder="Leave empty to keep" /></label>
 				<div class="row">
 					<button class="primary">Save</button>
@@ -52,7 +53,7 @@
 	<label>Username <input name="username" required maxlength="32" autocomplete="off" /></label>
 	<label>Password <input type="password" name="password" required minlength="8" autocomplete="new-password" /></label>
 	<label class="check"><input type="checkbox" name="admin" /> Administrator</label>
-	{@render access(null)}
+	{@render access(null, true)}
 	<div><button class="primary">Create user</button></div>
 </form>
 

@@ -98,6 +98,27 @@ const migrations = [
 		last_played_at INTEGER,
 		PRIMARY KEY (user_id, library_id, key)
 	);
+	`,
+	// Live TV. Accounts that were limited to certain libraries do not get it automatically.
+	`
+	CREATE TABLE channels (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		key TEXT NOT NULL UNIQUE,
+		name TEXT NOT NULL,
+		groups TEXT NOT NULL,
+		logo TEXT,
+		notes TEXT NOT NULL,
+		sources TEXT NOT NULL,
+		position INTEGER NOT NULL
+	);
+	CREATE INDEX channels_position ON channels(position);
+	CREATE TABLE channel_favorites (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		key TEXT NOT NULL,
+		PRIMARY KEY (user_id, key)
+	);
+	ALTER TABLE users ADD COLUMN live_tv INTEGER NOT NULL DEFAULT 1;
+	UPDATE users SET live_tv = 0 WHERE is_admin = 0 AND library_ids IS NOT NULL;
 	`
 ];
 

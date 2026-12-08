@@ -44,6 +44,9 @@
 				TMDB API key <small>Optional but recommended. Free from themoviedb.org → Settings → API. Without it, series use TVmaze and movies use Wikipedia.</small>
 				<input name="tmdb" autocomplete="off" spellcheck="false" />
 			</label>
+			<h2>Live TV</h2>
+			<label class="check"><input type="checkbox" name="livetv" checked /> Add free public TV channels automatically</label>
+			<label>Countries <small>Two-letter codes, for example <code>us, hu</code>. You can use your own IPTV playlist later under Admin → Live TV.</small><input name="countries" value={data.country} /></label>
 			{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
 			<button class="primary" disabled={busy}>{busy ? 'Setting up…' : 'Finish setup'}</button>
 		</form>

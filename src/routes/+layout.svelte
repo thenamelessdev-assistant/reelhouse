@@ -4,7 +4,7 @@
 	import ScanStatus from '#lib/components/ScanStatus.svelte';
 
 	let { data, children } = $props();
-	const bare = $derived(/^\/(watch|login|setup)/.test(page.url.pathname));
+	const bare = $derived(/^\/(watch|login|setup|live\/)/.test(page.url.pathname));
 	const current = (href: string) => (page.url.pathname === href || page.url.pathname.startsWith(`${href}/`) ? 'page' : undefined);
 </script>
 
@@ -16,6 +16,7 @@
 			{#each data.libraries as library (library.id)}
 				<a href="/library/{library.id}" aria-current={current(`/library/${library.id}`)}>{library.name}</a>
 			{/each}
+			{#if data.liveTv}<a href="/live" aria-current={current('/live')}>Live TV</a>{/if}
 		</nav>
 		<form action="/search" role="search">
 			<input type="search" name="q" placeholder="Search…" aria-label="Search" value={page.url.searchParams.get('q') ?? ''} />
