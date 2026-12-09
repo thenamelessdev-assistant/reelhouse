@@ -7,10 +7,12 @@ A self-hosted movie, series and live TV library in the spirit of Jellyfin, built
 You need Docker with Compose.
 
 ```bash
-git clone https://github.com/thenamelessdev-assistant/reelhouse.git
-cd reelhouse
-docker compose up -d --build
+mkdir reelhouse && cd reelhouse
+curl -O https://raw.githubusercontent.com/thenamelessdev-assistant/reelhouse/main/docker-compose.yml
+docker compose up -d
 ```
+
+Or build from source: clone the repo and run `docker compose up -d --build`.
 
 Open `http://<your-server>:8097`, create the admin account, and keep the default folders. Then put files in:
 
@@ -93,7 +95,7 @@ Finish the setup wizard right after the first start: until an admin exists, whoe
 
 | Task | Command |
 | --- | --- |
-| Update | `git pull && docker compose up -d --build` |
+| Update | `docker compose pull && docker compose up -d` |
 | Logs | `docker compose logs -f` (also under Admin → Logs) |
 | Forgotten password | `docker compose exec reelhouse node reset-password.js <username>` |
 | Back up | `docker compose stop`, copy `./config`, `docker compose start` |

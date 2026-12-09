@@ -1,7 +1,8 @@
 services:
   reelhouse:
+    image: ghcr.io/thenamelessdev-assistant/reelhouse:latest
+    # Used by `docker compose up --build` to build from a source checkout.
     build: .
-    image: reelhouse:latest
     container_name: reelhouse
     restart: unless-stopped
     ports:
