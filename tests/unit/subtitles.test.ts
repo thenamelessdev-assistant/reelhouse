@@ -23,7 +23,7 @@ test('releases matching the file come first', () => {
 	const make = (release: string, extra: Partial<Candidate> = {}): Candidate => ({ provider: 'opensubtitles', id: release, release, exact: false, hearingImpaired: false, downloads: 0, ...extra });
 	const file = 'Heat.1995.1080p.BluRay.x264-GRP.mkv';
 	const order = rank([make('Heat 1995 WEB-DL', { downloads: 999 }), make('Heat.1995.720p.BluRay.x264-GRP'), make('Heat.1995.BluRay-OTHER'), make('SDH BluRay GRP', { hearingImpaired: true })], file);
-	assert.deepEqual(order.map((c) => c.release), ['Heat.1995.720p.BluRay.x264-GRP', 'Heat.1995.BluRay-OTHER', 'Heat 1995 WEB-DL', 'SDH BluRay GRP']);
+	assert.deepEqual(order.map((c) => c.release), ['Heat.1995.720p.BluRay.x264-GRP', 'SDH BluRay GRP', 'Heat.1995.BluRay-OTHER', 'Heat 1995 WEB-DL']);
 	assert.equal(rank([make('Heat.1995.720p.BluRay.x264-GRP'), make('anything', { exact: true })], file)[0].exact, true);
 });
 
@@ -32,4 +32,6 @@ test('language settings', () => {
 	assert.equal(parseLanguages('english, x!'), null);
 	assert.equal(parseLanguages(''), null);
 	assert.equal(shortLanguage('hun'), 'hu');
+	for (const code of ['sk', 'slk', 'hr', 'bg', 'el', 'ell', 'he', 'uk', 'sr', 'vi', 'th', 'id', 'fa', 'et']) assert.ok(parseLanguages(code), code);
+	assert.equal(shortLanguage(parseLanguages('slk')![0]), 'sk');
 });

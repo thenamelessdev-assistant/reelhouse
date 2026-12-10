@@ -9,6 +9,8 @@ export interface Wanted {
 	episode: number | null;
 	tmdbId: string | null; // of the movie or series
 	fileName: string;
+	/** Multi-episode files and split films: only a hash match can have the right timing. */
+	exactOnly: boolean;
 	hash: string; // OpenSubtitles content hash
 }
 
@@ -28,6 +30,9 @@ export interface SubtitleProvider {
 	search(wanted: Wanted, language: string): Promise<Candidate[]>;
 	download(id: string): Promise<Buffer>;
 }
+
+/** Nothing wrong, just not ready: ask again later. */
+export class NotReady extends Error {}
 
 /** The provider cannot be used for a while (quota, bad key). */
 export class ProviderPaused extends Error {

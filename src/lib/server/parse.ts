@@ -103,6 +103,12 @@ const LANGUAGES: Record<string, string> = {
 	fr: 'fre', fre: 'fre', fra: 'fre', french: 'fre', es: 'spa', spa: 'spa', spanish: 'spa', it: 'ita', ita: 'ita', italian: 'ita',
 	pt: 'por', por: 'por', nl: 'dut', dut: 'dut', nld: 'dut', pl: 'pol', pol: 'pol', ru: 'rus', rus: 'rus', ja: 'jpn', jpn: 'jpn',
 	ko: 'kor', kor: 'kor', zh: 'chi', chi: 'chi', zho: 'chi', sv: 'swe', swe: 'swe', no: 'nor', nor: 'nor', da: 'dan', dan: 'dan',
+	sk: 'slo', slo: 'slo', slk: 'slo', hr: 'hrv', hrv: 'hrv', sl: 'slv', slv: 'slv', bg: 'bul', bul: 'bul', el: 'gre', gre: 'gre', ell: 'gre',
+	he: 'heb', heb: 'heb', uk: 'ukr', ukr: 'ukr', sr: 'srp', srp: 'srp', bs: 'bos', bos: 'bos', mk: 'mac', mac: 'mac', mkd: 'mac', sq: 'alb', alb: 'alb', sqi: 'alb',
+	et: 'est', est: 'est', lv: 'lav', lav: 'lav', lt: 'lit', lit: 'lit', is: 'ice', ice: 'ice', isl: 'ice', vi: 'vie', vie: 'vie', th: 'tha', tha: 'tha',
+	id: 'ind', ind: 'ind', ms: 'may', may: 'may', msa: 'may', fa: 'per', per: 'per', fas: 'per', hi: 'hin', hin: 'hin', bn: 'ben', ben: 'ben',
+	ta: 'tam', tam: 'tam', te: 'tel', tel: 'tel', ur: 'urd', urd: 'urd', ca: 'cat', cat: 'cat', eu: 'baq', baq: 'baq', eus: 'baq', gl: 'glg', glg: 'glg',
+	ka: 'geo', geo: 'geo', kat: 'geo', az: 'aze', aze: 'aze', kk: 'kaz', kaz: 'kaz', mn: 'mon', mon: 'mon', sw: 'swa', swa: 'swa', tl: 'tgl', tgl: 'tgl', af: 'afr', afr: 'afr',
 	fi: 'fin', fin: 'fin', cs: 'cze', cze: 'cze', ces: 'cze', ro: 'rum', rum: 'rum', ron: 'rum', tr: 'tur', tur: 'tur', ar: 'ara', ara: 'ara'
 };
 

@@ -1,6 +1,6 @@
 // Finds subtitles for videos that have none. Downloads live in the config folder: media is never touched.
 import { existsSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config, ensureDir } from '../config.ts';
@@ -12,10 +12,15 @@ import { listSubtitles } from '../stream/subtitles.ts';
 import { gestdown } from './gestdown.ts';
 import { movieHash } from './match.ts';
 import { downloadsLeft, opensubtitles } from './opensubtitles.ts';
-import { ProviderPaused, type Candidate, type SubtitleProvider, type SubtitleProviderId, type Wanted } from './types.ts';
+import { NotReady, ProviderPaused, type Candidate, type SubtitleProvider, type SubtitleProviderId, type Wanted } from './types.ts';
 
-const RETRY_AFTER = 7 * 86_400_000; // new releases get subtitles later
+const HOUR = 3_600_000;
+const NOT_FOUND_RETRY = 7 * 24 * HOUR; // new releases get subtitles later
+const FAILED_RETRY = 6 * HOUR;
+const HAVE_RECHECK = 24 * HOUR;
 const MAX_BYTES = 5 * 1024 * 1024;
+// A file still being copied would be searched by a half-written fingerprint.
+const SETTLE = Number(process.env.SUBTITLE_SETTLE_MS ?? 120_000);
 
 export const credentials = () => ({
 	apiKey: getSetting('opensubtitles_key') || process.env.OPENSUBTITLES_API_KEY || '',
@@ -28,7 +33,8 @@ export const autoEnabled = () => getSetting('subtitles_auto', getSetting('online
 /** "en, hu" -> ["eng", "hun"]; null if something is not a language. */
 export function parseLanguages(input: string): string[] | null {
 	const codes = input.toLowerCase().split(/[\s,;]+/).filter(Boolean).map(languageCode);
-	return codes.length && codes.length <= 6 && codes.every((c) => /^[a-z]{3}$/.test(c)) ? [...new Set(codes)] : null;
+	// Only languages with a two-letter form can be asked for.
+	return codes.length && codes.length <= 6 && codes.every((c) => shortLanguage(c) !== c) ? [...new Set(codes)] : null;
 }
 
 export const wantedLanguages = () => parseLanguages(getSetting('subtitle_languages')) ?? parseLanguages(getSetting('metadata_language', 'en-US').split('-')[0]) ?? ['eng'];
@@ -48,7 +54,7 @@ export const providerStatus = () => ({
 	downloaded: get<{ n: number }>('SELECT COUNT(*) AS n FROM downloaded_subtitles')!.n
 });
 
-/** After a settings change: forget pauses and what was searched for in vain. */
+/** After a settings change: forget pauses and what was searched for in vain. Removals stay. */
 export function resetSearches() {
 	paused.clear();
 	run('DELETE FROM subtitle_searches');
@@ -57,19 +63,23 @@ export function resetSearches() {
 interface Video {
 	file_id: number;
 	path: string;
+	size: number;
+	mtime: number;
 	info: string;
 	kind: 'movie' | 'episode';
+	key: string;
 	title: string;
 	year: number | null;
 	provider: string | null;
 	provider_id: string | null;
 	season_number: number | null;
 	episode_number: number | null;
+	episode_end: number | null;
 }
 
 // Episodes are searched by their series.
-const VIDEOS = `SELECT f.id AS file_id, f.path, f.info, i.kind, COALESCE(s.title, i.title) AS title, COALESCE(s.year, i.year) AS year,
-	COALESCE(s.provider, i.provider) AS provider, COALESCE(s.provider_id, i.provider_id) AS provider_id, i.season_number, i.episode_number
+const VIDEOS = `SELECT f.id AS file_id, f.path, f.size, f.mtime, f.info, i.kind, i.key, COALESCE(s.title, i.title) AS title, COALESCE(s.year, i.year) AS year,
+	COALESCE(s.provider, i.provider) AS provider, COALESCE(s.provider_id, i.provider_id) AS provider_id, i.season_number, i.episode_number, i.episode_end
 	FROM files f JOIN items i ON i.id = f.item_id LEFT JOIN items s ON s.id = i.series_id WHERE f.info IS NOT NULL AND i.kind IN ('movie', 'episode')`;
 
 async function describeVideo(v: Video): Promise<Wanted> {
@@ -82,6 +92,7 @@ async function describeVideo(v: Video): Promise<Wanted> {
 		episode: v.episode_number,
 		tmdbId: v.provider === 'tmdb' ? v.provider_id : null,
 		fileName: path.basename(v.path),
+		exactOnly: v.episode_end !== null || /:cd\d$/.test(v.key),
 		hash: await movieHash(v.path)
 	};
 }
@@ -93,78 +104,145 @@ export async function missingLanguages(video: string, fileId: number, info: Medi
 	return languages.filter((l) => !have.some((s) => s.language === l));
 }
 
-async function save(fileId: number, wanted: Wanted, language: string, candidate: Candidate, provider: SubtitleProvider) {
+/** False if the video was replaced or removed since it was described. */
+async function unchanged(v: Video) {
+	const now = await stat(v.path).catch(() => null);
+	const row = get<{ size: number; mtime: number }>('SELECT size, mtime FROM files WHERE id = ?', v.file_id);
+	return !!now && !!row && now.size === v.size && Math.floor(now.mtimeMs) === v.mtime && row.size === v.size && row.mtime === v.mtime;
+}
+
+const downloading = new Map<string, Promise<void>>();
+
+class BadDownload extends Error {}
+
+async function download(provider: SubtitleProvider, id: string, file: string) {
+	const data = await provider.download(id);
+	const text = data.subarray(0, MAX_BYTES).toString(data[0] === 0xff || data[0] === 0xfe ? 'utf16le' : 'latin1');
+	if (data.length > MAX_BYTES || !text.includes('-->')) {
+		run('INSERT OR IGNORE INTO subtitle_rejected (provider, id) VALUES (?, ?)', provider.id, id);
+		throw new BadDownload('The download is not a subtitle file');
+	}
+	await writeFile(`${file}.part`, data);
+	await rename(`${file}.part`, file);
+}
+
+async function save(video: Video, wanted: Wanted, language: string, candidate: Candidate, provider: SubtitleProvider) {
 	const dir = ensureDir(path.join(config.configDir, 'subtitles'));
 	// Named by content, so a renamed or moved video reuses it without spending quota again.
 	const name = `${wanted.hash}.${shortLanguage(language)}.${provider.id}-${candidate.id.replace(/[^\w-]/g, '')}.srt`;
 	const file = path.join(dir, name);
 	if (!existsSync(file)) {
-		const data = await provider.download(candidate.id);
-		const text = data.subarray(0, MAX_BYTES).toString(data[0] === 0xff || data[0] === 0xfe ? 'utf16le' : 'latin1');
-		if (data.length > MAX_BYTES || !text.includes('-->')) throw new Error('The download is not a subtitle file');
-		await writeFile(`${file}.part`, data);
-		await rename(`${file}.part`, file);
+		// A click during the background run must not cost a second download.
+		let job = downloading.get(file);
+		if (!job) {
+			job = download(provider, candidate.id, file).finally(() => downloading.delete(file));
+			downloading.set(file, job);
+		}
+		await job;
 	}
+	if (!(await unchanged(video))) throw new NotReady('The video changed while its subtitle was downloading');
 	run(
 		'INSERT OR REPLACE INTO downloaded_subtitles (file_id, name, language, hearing_impaired) VALUES (?, ?, ?, ?)',
-		fileId, name, language, candidate.hearingImpaired ? 1 : 0
+		video.file_id, name, language, candidate.hearingImpaired ? 1 : 0
 	);
 }
 
-/** One subtitle for one video. Returns whether one was found; throws if the search could not be completed. */
-async function fetchOne(video: Video, wanted: Wanted, language: string): Promise<boolean> {
-	let failure: unknown = null;
+const rejected = (c: Candidate) => !!get('SELECT 1 FROM subtitle_rejected WHERE provider = ? AND id = ?', c.provider, c.id);
+
+interface Outcome {
+	/** found; none exists; try again soon; or not asked everyone */
+	result: 'found' | 'none' | 'failed' | 'incomplete';
+	/** A service could not be reached or answered with an error. */
+	outage: boolean;
+}
+
+/** One subtitle for one video. */
+async function fetchOne(video: Video, wanted: Wanted, language: string): Promise<Outcome> {
+	let failed = false;
+	let outage = false;
+	// Someone skipped because of a quota might still have it.
+	let skipped = providers().some((p) => !available().some((a) => a.id === p.id));
 	for (const provider of available()) {
+		let searched = false;
 		try {
-			const [best] = await provider.search(wanted, language);
+			const best = (await provider.search(wanted, language)).find((c) => !rejected(c));
+			searched = true;
 			if (!best) continue;
-			await save(video.file_id, wanted, language, best, provider);
+			await save(video, wanted, language, best, provider);
 			log.info(`Subtitles: ${shortLanguage(language)} for ${wanted.fileName} from ${provider.id}.`);
-			return true;
+			return { result: 'found', outage: false };
 		} catch (error) {
 			if (error instanceof ProviderPaused) {
 				paused.set(provider.id, error);
+				skipped = true;
 				log.warn(`Subtitles: ${error.message}.`);
+			} else if (error instanceof NotReady) skipped = true;
+			else {
+				failed = true;
+				// A broken file is that entry's fault; anything else may be the network.
+				outage ||= !searched || !(error instanceof BadDownload);
+				log.warn(`Subtitles for ${wanted.fileName} (${provider.id}): ${(error as Error).message}`);
 			}
-			failure = error;
 		}
 	}
-	// A provider that was skipped might still have it, so do not give up on this file yet.
-	if (providers().some((p) => (paused.get(p.id)?.until ?? 0) > Date.now())) failure ??= new Error('A provider is paused');
-	if (failure) throw failure;
-	return false;
+	return { result: failed ? 'failed' : skipped ? 'incomplete' : 'none', outage };
 }
 
 const delay = Number(process.env.SUBTITLE_DELAY_MS ?? 1500);
 
-async function sweep() {
+const postpone = (fileId: number, language: string, wait: number) =>
+	run('INSERT OR REPLACE INTO subtitle_searches (file_id, language, retry_at) VALUES (?, ?, ?)', fileId, language, Date.now() + wait);
+
+/** Returns whether some files were too new to look at. */
+async function sweep(): Promise<boolean> {
 	const languages = wantedLanguages();
 	// Newest first, so what was just added gets the daily quota.
 	const videos = all<Video>(`${VIDEOS} ORDER BY i.added_at DESC, f.id DESC`);
-	let failures = 0;
-	for (const video of videos) {
-		if (!autoEnabled()) return;
-		// Without a usable provider for this kind there is nothing to try.
+	let outages = 0;
+	let fresh = false;
+	for (const [index, video] of videos.entries()) {
+		if (!autoEnabled()) break;
 		const usable = available();
-		if (!usable.length) return;
+		if (!usable.length) break;
+		if (index % 200 === 199) await sleep(0);
+		// Without a usable provider for this kind there is nothing to try.
 		if (video.kind === 'movie' && !usable.some((p) => p.id === 'opensubtitles')) continue;
+		// Decided from the database first, so a large library is not re-read from disk every hour.
+		const open = languages.filter(
+			(l) =>
+				!get('SELECT 1 FROM subtitle_searches WHERE file_id = ? AND language = ? AND retry_at > ?', video.file_id, l, Date.now()) &&
+				!get('SELECT 1 FROM downloaded_subtitles WHERE file_id = ? AND language = ?', video.file_id, l)
+		);
+		if (!open.length) continue;
+		if (Date.now() - video.mtime < SETTLE) {
+			fresh = true;
+			continue;
+		}
 		try {
-			const missing = await missingLanguages(video.path, video.file_id, JSON.parse(video.info), languages);
-			const due = missing.filter((l) => !get('SELECT 1 FROM subtitle_searches WHERE file_id = ? AND language = ? AND searched_at > ?', video.file_id, l, Date.now() - RETRY_AFTER));
-			if (!due.length) continue;
+			const missing = await missingLanguages(video.path, video.file_id, JSON.parse(video.info), open);
+			for (const language of open) if (!missing.includes(language)) postpone(video.file_id, language, HAVE_RECHECK);
+			if (!missing.length) continue;
 			const wanted = await describeVideo(video);
-			for (const language of due) {
-				if (!(await fetchOne(video, wanted, language))) run('INSERT OR REPLACE INTO subtitle_searches (file_id, language, searched_at) VALUES (?, ?, ?)', video.file_id, language, Date.now());
+			for (const language of missing) {
+				if (get('SELECT 1 FROM subtitle_dismissed WHERE hash = ? AND language = ?', wanted.hash, language)) {
+					postpone(video.file_id, language, NOT_FOUND_RETRY);
+					continue;
+				}
+				const { result, outage } = await fetchOne(video, wanted, language);
+				if (result === 'none') postpone(video.file_id, language, NOT_FOUND_RETRY);
+				if (result === 'failed') postpone(video.file_id, language, FAILED_RETRY);
+				outages = outage ? outages + 1 : 0;
 				await sleep(delay);
 			}
-			failures = 0;
 		} catch (error) {
-			if (!(error instanceof ProviderPaused)) log.warn(`Subtitles for ${path.basename(video.path)}: ${(error as Error).message}`);
-			// Offline or a provider outage: stop and let the next run try again.
-			if (++failures >= 5) return;
-			await sleep(delay);
+			// This file's own problem (unreadable, deleted mid-run): set it aside and carry on.
+			for (const language of open) if (get('SELECT 1 FROM files WHERE id = ?', video.file_id)) postpone(video.file_id, language, FAILED_RETRY);
+			log.warn(`Subtitles for ${path.basename(video.path)}: ${(error as Error).message}`);
 		}
+		// Offline or a provider outage: stop and let a later run try again.
+		if (outages >= 5) break;
 	}
+	return fresh;
 }
 
 let running: Promise<void> | null = null;
@@ -174,10 +252,13 @@ export function fetchMissingSubtitles(): Promise<void> {
 	if (!autoEnabled()) return Promise.resolve();
 	if (running) again = true;
 	running ??= (async () => {
+		let fresh = false;
 		do {
 			again = false;
-			await sweep();
+			fresh = await sweep();
 		} while (again);
+		// Come back for files that were still settling.
+		if (fresh) setTimeout(() => void fetchMissingSubtitles(), SETTLE + 5000).unref();
 	})()
 		.catch((error) => log.error(`Subtitle fetching failed: ${(error as Error).message}`))
 		.finally(() => (running = null));
@@ -217,16 +298,17 @@ export async function downloadSubtitle(fileId: number, language: string, provide
 	const wanted = await describeVideo(video);
 	const found = (await provider.search(wanted, language)).find((c) => c.id === id);
 	if (!found) throw new Error('That subtitle is no longer listed.');
-	await save(fileId, wanted, language, found, provider);
+	await save(video, wanted, language, found, provider);
+	run('DELETE FROM subtitle_dismissed WHERE hash = ? AND language = ?', wanted.hash, language);
 }
 
 export const downloadedFor = (fileId: number) =>
 	all<{ id: number; name: string; language: string }>('SELECT id, name, language FROM downloaded_subtitles WHERE file_id = ? ORDER BY language, id', fileId);
 
 export function removeSubtitle(id: number) {
-	const row = get<{ file_id: number; language: string }>('SELECT file_id, language FROM downloaded_subtitles WHERE id = ?', id);
+	const row = get<{ name: string; language: string }>('SELECT name, language FROM downloaded_subtitles WHERE id = ?', id);
 	if (!row) return;
 	run('DELETE FROM downloaded_subtitles WHERE id = ?', id);
-	// Otherwise the next run would fetch the same one straight back.
-	run('INSERT OR REPLACE INTO subtitle_searches (file_id, language, searched_at) VALUES (?, ?, ?)', row.file_id, row.language, Number.MAX_SAFE_INTEGER);
+	// Otherwise the next run would fetch the same one straight back. The name starts with the video's hash.
+	run('INSERT OR IGNORE INTO subtitle_dismissed (hash, language) VALUES (?, ?)', row.name.split('.')[0], row.language);
 }

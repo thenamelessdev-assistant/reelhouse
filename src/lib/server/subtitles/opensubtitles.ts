@@ -30,7 +30,15 @@ export function opensubtitles(credentials: Credentials): SubtitleProvider {
 			: await fetchSafe(url, headers);
 		if (response.ok) return response.json();
 		const data: any = await response.json().catch(() => null);
-		if (response.status === 406 || (route === '/download' && response.status === 429)) {
+		if (route === '/download' && response.status === 429) {
+			const wait = Number(response.headers.get('retry-after')) || 60;
+			throw new ProviderPaused('OpenSubtitles asked us to slow down', Date.now() + wait * 1000);
+		}
+		// Their rules: do not retry credentials that were refused. Saving the settings clears this.
+		if (route === '/login' && (response.status === 400 || response.status === 401)) {
+			throw new ProviderPaused('OpenSubtitles rejected the username or password', Number.MAX_SAFE_INTEGER);
+		}
+		if (response.status === 406) {
 			downloadsLeft = 0;
 			const reset = Date.parse(data?.reset_time_utc ?? '');
 			throw new ProviderPaused('The OpenSubtitles daily download limit is used up', reset > Date.now() ? reset : Date.now() + 12 * HOUR);
@@ -81,6 +89,10 @@ export function opensubtitles(credentials: Credentials): SubtitleProvider {
 				if (!file || a.foreign_parts_only || a.ai_translated || a.machine_translated) return [];
 				if (languageCode(String(a.language).split('-')[0]) !== language) return [];
 				if (wanted.kind === 'episode' && (f.season_number !== wanted.season || f.episode_number !== wanted.episode)) return [];
+				// A remake shares the title with its original; episode years should follow the series start.
+				if (!exact && !wanted.tmdbId && wanted.kind === 'episode' && wanted.year && f.year) {
+					if (f.year < wanted.year - 1 || f.year > wanted.year + (wanted.season ?? 1) * 2 + 1) return [];
+				}
 				// A text search also returns other films with similar names.
 				if (!exact && !wanted.tmdbId) {
 					if (!sameTitle(wanted.kind === 'movie' ? f.title : f.parent_title)) return [];
@@ -88,7 +100,7 @@ export function opensubtitles(credentials: Credentials): SubtitleProvider {
 				}
 				return [{ provider: 'opensubtitles' as const, id: String(file.file_id), release: String(a.release || file.file_name || ''), exact, hearingImpaired: !!a.hearing_impaired, downloads: Number(a.download_count) || 0 }];
 			});
-			return rank(results, wanted.fileName);
+			return rank(wanted.exactOnly ? results.filter((r: { exact: boolean }) => r.exact) : results, wanted.fileName);
 		},
 		async download(id) {
 			const { base, token } = await session();

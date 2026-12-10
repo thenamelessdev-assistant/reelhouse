@@ -47,7 +47,7 @@ export function releaseScore(release: string, fileName: string): number {
 }
 
 export function rank(candidates: Candidate[], fileName: string): Candidate[] {
-	const key = (c: Candidate) => [c.exact ? 1 : 0, c.hearingImpaired ? 0 : 1, releaseScore(c.release, fileName), c.downloads];
+	const key = (c: Candidate) => [c.exact ? 1 : 0, releaseScore(c.release, fileName), c.hearingImpaired ? 0 : 1, c.downloads];
 	return [...candidates].sort((a, b) => {
 		const [x, y] = [key(a), key(b)];
 		return y.map((n, i) => n - x[i]).find((d) => d !== 0) ?? 0;

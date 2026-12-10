@@ -100,6 +100,7 @@ before(async () => {
 			GESTDOWN_URL: `${stub.url}/gestdown`,
 			OPENSUBTITLES_URL: `${stub.url}/os`,
 			SUBTITLE_DELAY_MS: '0',
+			SUBTITLE_SETTLE_MS: '0',
 			TMDB_IMAGE_URL: `${stub.url}/img`,
 			TMDB_API_KEY: 'test'
 		}
@@ -499,6 +500,11 @@ test('an administrator can search, download and remove subtitles', async () => {
 	await idle();
 	await sleep(500);
 	assert.equal(downloaded().filter((d) => d.title === 'Remux Movie').length, 0, 'removed subtitles do not come back');
+	// Not even after the settings are saved again, which forgets earlier searches.
+	await admin.form('/admin/subtitles?/save', { auto: 'on', languages: 'en' });
+	await sleep(300);
+	await subtitlesQuiet();
+	assert.equal(downloaded().filter((d) => d.title === 'Remux Movie').length, 0);
 
 	// A file belonging to another title cannot be targeted, and ordinary users cannot spend the quota.
 	assert.equal((await admin.form(`/item/${itemId('Direct Movie')}?/findSubtitles`, { file: String(file), language: 'en' })).status, 404);

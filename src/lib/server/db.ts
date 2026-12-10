@@ -133,9 +133,13 @@ const migrations = [
 	CREATE TABLE subtitle_searches (
 		file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
 		language TEXT NOT NULL,
-		searched_at INTEGER NOT NULL,
+		retry_at INTEGER NOT NULL,
 		PRIMARY KEY (file_id, language)
 	);
+	-- Removed by an admin; keyed by content so renames and setting changes keep it.
+	CREATE TABLE subtitle_dismissed (hash TEXT NOT NULL, language TEXT NOT NULL, PRIMARY KEY (hash, language));
+	-- Downloads that turned out to be broken.
+	CREATE TABLE subtitle_rejected (provider TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (provider, id));
 	`
 ];
 
