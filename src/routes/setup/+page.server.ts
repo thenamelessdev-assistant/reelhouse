@@ -1,11 +1,13 @@
 import path from 'node:path';
 import { fail, redirect } from '@sveltejs/kit';
 import { addLibrary, listLibraries } from '#lib/server/admin.ts';
+import { shortLanguage } from '#lib/server/parse.ts';
 import { createFirstAdmin, createSession, SESSION_COOKIE, SESSION_DAYS, userCount, validateCredentials } from '#lib/server/auth.ts';
 import { config } from '#lib/server/config.ts';
 import { sessionCookie } from '#lib/server/cookie.ts';
 import { getSetting, setSetting } from '#lib/server/db.ts';
 import { defaultCountry, parseCountries, refreshChannels } from '#lib/server/livetv/channels.ts';
+import { fetchMissingSubtitles, parseLanguages } from '#lib/server/subtitles/fetch.ts';
 import { tmdb } from '#lib/server/metadata/tmdb.ts';
 
 export const load = ({ locals }) => {
@@ -44,6 +46,12 @@ export const actions = {
 			}
 		}
 		setSetting('online_metadata', form.has('online') ? '1' : '0');
+		const subtitles = parseLanguages(String(form.get('subtitle_languages') ?? ''));
+		if (form.has('subtitles') && !subtitles) return fail(400, { message: 'Subtitles: enter language codes, like en or hu.' });
+		setSetting('subtitles_auto', form.has('subtitles') ? '1' : '0');
+		if (subtitles) setSetting('subtitle_languages', subtitles.map(shortLanguage).join(', '));
+		const subtitleKey = String(form.get('opensubtitles') ?? '').trim();
+		if (subtitleKey) setSetting('opensubtitles_key', subtitleKey);
 		const countries = parseCountries(String(form.get('countries') ?? ''));
 		if (form.has('livetv') && !countries) return fail(400, { message: 'Live TV: enter two-letter country codes, like us or hu.' });
 		setSetting('livetv_enabled', form.has('livetv') ? '1' : '0');
@@ -55,7 +63,8 @@ export const actions = {
 			if (problem) return fail(400, { message: `${label}: ${problem}` });
 		}
 		setSetting('setup_done', '1');
-		// Runs in the background; setup does not wait for the download.
+		// These run in the background; setup does not wait for them.
+		void fetchMissingSubtitles();
 		if (form.has('livetv')) void refreshChannels();
 		redirect(303, '/');
 	}

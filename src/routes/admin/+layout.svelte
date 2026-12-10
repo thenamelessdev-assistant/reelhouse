@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	let { children } = $props();
-	const tabs = [['/admin', 'Dashboard'], ['/admin/libraries', 'Libraries'], ['/admin/livetv', 'Live TV'], ['/admin/users', 'Users'], ['/admin/settings', 'Settings'], ['/admin/logs', 'Logs']];
+	const tabs = [['/admin', 'Dashboard'], ['/admin/libraries', 'Libraries'], ['/admin/livetv', 'Live TV'], ['/admin/subtitles', 'Subtitles'], ['/admin/users', 'Users'], ['/admin/settings', 'Settings'], ['/admin/logs', 'Logs']];
 </script>
 
 <div class="page narrow">

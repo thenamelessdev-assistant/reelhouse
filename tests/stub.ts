@@ -35,6 +35,10 @@ function playlist(base: string) {
 	);
 }
 
+/** What the subtitle services were asked, for assertions. */
+export const subtitleCalls: string[] = [];
+const srt = (text: string) => `1\n00:00:01,000 --> 00:00:04,000\n${text}\n`;
+
 /** `media` is the folder holding the generated iptv/ sample streams. */
 export function startStub(media = ''): Promise<{ url: string; close: () => void }> {
 	const server = createServer((req, res) => {
@@ -44,6 +48,33 @@ export function startStub(media = ''): Promise<{ url: string; close: () => void 
 			res.end(JSON.stringify(body));
 		};
 		const base = `http://${req.headers.host}`;
+		if (url.pathname.startsWith('/gestdown/') || url.pathname.startsWith('/os/')) subtitleCalls.push(`${req.method} ${url.pathname}${url.search}`);
+		if (url.pathname === '/gestdown/shows/search/Fake%20Show') return json({ shows: [{ id: 'show1', name: 'Fake Show', tmdbId: 9 }] });
+		const listed = /^\/gestdown\/subtitles\/get\/show1\/1\/(\d)\/(\w+)$/.exec(url.pathname);
+		if (listed) {
+			const [, episode, language] = listed;
+			return json({ matchingSubtitles: language === 'en' ? [{ subtitleId: `g${episode}`, version: 'WEB', completed: true, downloadCount: 5 }] : [] });
+		}
+		const gest = /^\/gestdown\/subtitles\/download\/g(\d)$/.exec(url.pathname);
+		if (gest) return res.end(srt(`Gestdown episode ${gest[1]}`));
+		if (url.pathname.startsWith('/os/') && url.pathname !== '/os/file') {
+			if (req.headers['api-key'] !== 'oskey') return json({ message: 'You cannot consume this service' }, 403);
+			if (url.pathname === '/os/subtitles') {
+				const entry = (id: number, title: string, extra = {}) => ({
+					attributes: { language: url.searchParams.get('languages'), release: `Release ${id}`, download_count: id, files: [{ file_id: id }], feature_details: { title, year: 2005 }, ...extra }
+				});
+				// Only the 2005 film has results; the first is a machine translation and the second another film.
+				const hit = url.searchParams.get('tmdb_id') === '2';
+				return json({ data: hit ? [entry(900, 'Remux Movie', { machine_translated: true }), entry(2, 'Remux Movie'), entry(3, 'Remux Movie', { moviehash_match: true })] : [] });
+			}
+			if (url.pathname === '/os/login') return json({ token: 'jwt', base_url: 'evil.example.com' });
+			if (url.pathname === '/os/download') {
+				let body = '';
+				req.on('data', (d) => (body += d));
+				return req.on('end', () => json({ link: `${base}/os/file?id=${JSON.parse(body).file_id}`, remaining: 19 }));
+			}
+		}
+		if (url.pathname === '/os/file') return res.end(srt(`OpenSubtitles file ${url.searchParams.get('id')}`));
 		if (url.pathname === '/iptv/countries/us.m3u') {
 			res.writeHead(200, { 'content-type': 'audio/x-mpegurl' });
 			return res.end(playlist(base));

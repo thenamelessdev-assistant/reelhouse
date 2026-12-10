@@ -3,6 +3,8 @@ import { children, details, episodeToPlay, itemFiles, neighbours, getRow } from 
 import { refreshItem, search } from '#lib/server/metadata/index.ts';
 import type { ProviderId } from '#lib/server/metadata/types.ts';
 import type { MediaInfo } from '#lib/server/probe.ts';
+import { downloadedFor, downloadSubtitle, parseLanguages, removeSubtitle, searchSubtitles, wantedLanguages } from '#lib/server/subtitles/fetch.ts';
+import { shortLanguage } from '#lib/server/parse.ts';
 
 export const load = ({ locals, params }) => {
 	const user = locals.user!;
@@ -19,7 +21,8 @@ export const load = ({ locals, params }) => {
 					size: f.size,
 					video: info?.video ? `${info.video.width}×${info.video.height} ${info.video.codec.toUpperCase()}${info.video.hdr ? ' HDR' : ''}` : 'Unreadable',
 					audio: info?.audio.map((a) => `${a.language.toUpperCase() || '?'} ${a.codec} ${a.channels}ch`).join(', ') ?? '',
-					subtitles: info?.subtitles.map((s) => s.language.toUpperCase() || '?').join(', ') ?? ''
+					subtitles: info?.subtitles.map((s) => s.language.toUpperCase() || '?').join(', ') ?? '',
+					downloaded: user.isAdmin ? downloadedFor(f.id) : []
 				};
 			})
 		: [];
@@ -27,6 +30,7 @@ export const load = ({ locals, params }) => {
 	return {
 		item,
 		files,
+		subtitleLanguage: shortLanguage(wantedLanguages()[0]),
 		play: playable ? { id: item.id, code: '', resume: item.position > 0 } : episodeToPlay(user, item.id),
 		seasons: item.kind === 'series' ? children(user, item.id) : [],
 		episodes: item.kind === 'season' ? children(user, item.id, true) : [],
@@ -41,7 +45,45 @@ function adminItem(locals: App.Locals, id: string) {
 	return item as typeof item & { kind: 'movie' | 'series' };
 }
 
+/** A file that belongs to this title, for an administrator. */
+function adminFile(locals: App.Locals, itemId: string, fileId: unknown) {
+	if (!locals.user?.isAdmin) error(403, 'Forbidden');
+	const file = itemFiles(locals.user, Number(itemId)).find((f) => f.id === Number(fileId));
+	if (!file) error(404, 'Not found');
+	return file.id;
+}
+
 export const actions = {
+	findSubtitles: async ({ locals, params, request }) => {
+		const form = await request.formData();
+		const fileId = adminFile(locals, params.id, form.get('file'));
+		const language = parseLanguages(String(form.get('language') ?? ''))?.[0];
+		if (!language) return fail(400, { subtitleMessage: 'Enter a language code, like en or hu.' });
+		try {
+			return { subtitles: await searchSubtitles(fileId, language), fileId, language };
+		} catch (e) {
+			return fail(502, { subtitleMessage: (e as Error).message });
+		}
+	},
+	downloadSubtitle: async ({ locals, params, request }) => {
+		const form = await request.formData();
+		const fileId = adminFile(locals, params.id, form.get('file'));
+		const language = parseLanguages(String(form.get('language') ?? ''))?.[0];
+		if (!language) return fail(400, { subtitleMessage: 'Invalid choice.' });
+		try {
+			await downloadSubtitle(fileId, language, String(form.get('provider')), String(form.get('id')));
+		} catch (e) {
+			return fail(502, { subtitleMessage: (e as Error).message });
+		}
+		return { subtitleMessage: 'Subtitle added. It is in the player’s subtitle menu.' };
+	},
+	removeSubtitle: async ({ locals, params, request }) => {
+		const form = await request.formData();
+		const fileId = adminFile(locals, params.id, form.get('file'));
+		const id = Number(form.get('subtitle'));
+		if (downloadedFor(fileId).some((s) => s.id === id)) removeSubtitle(id);
+		return { subtitleMessage: 'Subtitle removed.' };
+	},
 	search: async ({ locals, params, request }) => {
 		const item = adminItem(locals, params.id);
 		const form = await request.formData();

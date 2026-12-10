@@ -119,6 +119,23 @@ const migrations = [
 	);
 	ALTER TABLE users ADD COLUMN live_tv INTEGER NOT NULL DEFAULT 1;
 	UPDATE users SET live_tv = 0 WHERE is_admin = 0 AND library_ids IS NOT NULL;
+	`,
+	// Fetched subtitles, and searches that found nothing.
+	`
+	CREATE TABLE downloaded_subtitles (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		language TEXT NOT NULL,
+		hearing_impaired INTEGER NOT NULL,
+		UNIQUE (file_id, name)
+	);
+	CREATE TABLE subtitle_searches (
+		file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+		language TEXT NOT NULL,
+		searched_at INTEGER NOT NULL,
+		PRIMARY KEY (file_id, language)
+	);
 	`
 ];
 

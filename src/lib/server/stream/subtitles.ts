@@ -5,6 +5,7 @@ import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { config, ensureDir } from '../config.ts';
+import { all } from '../db.ts';
 import { SUBTITLE_EXTENSIONS, subtitleTags, VIDEO_EXTENSIONS } from '../parse.ts';
 import { inputArg, TEXT_SUBTITLES, type MediaInfo } from '../probe.ts';
 
@@ -48,7 +49,18 @@ async function external(video: string): Promise<Subtitle[]> {
 	});
 }
 
-export async function listSubtitles(video: string, info: MediaInfo): Promise<Subtitle[]> {
+/** Fetched for this video and kept in the config folder. */
+const downloaded = (fileId: number): Subtitle[] =>
+	all<{ id: number; name: string; language: string; hearing_impaired: number }>('SELECT * FROM downloaded_subtitles WHERE file_id = ? ORDER BY id DESC', fileId).map((d) => ({
+		id: `d${d.id}`,
+		language: d.language,
+		label: `${describe(d.language, '', false, !!d.hearing_impaired)} (downloaded)`,
+		forced: false,
+		image: false,
+		file: path.join(config.configDir, 'subtitles', d.name)
+	}));
+
+export async function listSubtitles(video: string, info: MediaInfo, fileId: number): Promise<Subtitle[]> {
 	return [
 		...info.subtitles.map((s) => ({
 			id: `e${s.index}`,
@@ -58,7 +70,8 @@ export async function listSubtitles(video: string, info: MediaInfo): Promise<Sub
 			image: !TEXT_SUBTITLES.has(s.codec),
 			index: s.index
 		})),
-		...(await external(video))
+		...(await external(video)),
+		...downloaded(fileId)
 	];
 }
 

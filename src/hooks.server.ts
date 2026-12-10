@@ -4,6 +4,7 @@ import { SESSION_COOKIE, sessionUser, userCount } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db.ts';
 import { canWatchLive, startLiveRefresh } from '#lib/server/livetv/channels.ts';
 import { startLiveStreaming } from '#lib/server/livetv/stream.ts';
+import { startSubtitleFetching } from '#lib/server/subtitles/fetch.ts';
 import { log } from '#lib/server/log.ts';
 import { startBackground } from '#lib/server/scanner.ts';
 import { startStreaming } from '#lib/server/stream/hls.ts';
@@ -14,6 +15,7 @@ export const init: ServerInit = () => {
 	startBackground();
 	startLiveStreaming();
 	startLiveRefresh();
+	startSubtitleFetching();
 };
 
 // Everything not listed here needs a signed-in user.

@@ -121,8 +121,49 @@
 		</details>
 	{/if}
 
+	{#if data.user?.isAdmin && data.files.length}
+		<details open={!!form && ('subtitles' in form || 'subtitleMessage' in form)}>
+			<summary>Subtitles</summary>
+			<form method="POST" action="?/findSubtitles" use:enhance={() => ({ update }) => update({ reset: false })} class="row">
+				{#if data.files.length > 1}
+					<select name="file" aria-label="Version">
+						{#each data.files as file (file.id)}<option value={file.id}>{file.name.split('/').at(-1)}</option>{/each}
+					</select>
+				{:else}
+					<input type="hidden" name="file" value={data.files[0].id} />
+				{/if}
+				<input name="language" value={data.subtitleLanguage} aria-label="Language code" size="4" maxlength="3" required />
+				<button>Search for subtitles</button>
+			</form>
+			{#if form && 'subtitleMessage' in form}<p role="status">{form.subtitleMessage}</p>{/if}
+			{#each data.files as file (file.id)}
+				{#each file.downloaded as subtitle (subtitle.id)}
+					<form method="POST" action="?/removeSubtitle" use:enhance class="row spread found">
+						<span>Downloaded: {subtitle.language.toUpperCase()} <span class="muted">{subtitle.name.split('.').at(-2)?.split('-')[0]}</span></span>
+						<input type="hidden" name="file" value={file.id} />
+						<input type="hidden" name="subtitle" value={subtitle.id} />
+						<button class="danger">Remove</button>
+					</form>
+				{/each}
+			{/each}
+			{#if form && 'subtitles' in form && form.subtitles}
+				{#if !form.subtitles.length}<p class="muted">Nothing found. Movies need an OpenSubtitles key (Admin → Subtitles).</p>{/if}
+				{#each form.subtitles as result (`${result.provider}-${result.id}`)}
+					<form method="POST" action="?/downloadSubtitle" use:enhance class="row spread found">
+						<span>{result.release || 'Unnamed release'} <span class="muted">{result.provider}{result.exact ? ' · exact match' : ''}{result.hearingImpaired ? ' · SDH' : ''}</span></span>
+						<input type="hidden" name="file" value={form.fileId} />
+						<input type="hidden" name="language" value={form.language} />
+						<input type="hidden" name="provider" value={result.provider} />
+						<input type="hidden" name="id" value={result.id} />
+						<button>Download</button>
+					</form>
+				{/each}
+			{/if}
+		</details>
+	{/if}
+
 	{#if data.user?.isAdmin && (item.kind === 'movie' || item.kind === 'series')}
-		<details open={!!form}>
+		<details open={!!form && ('results' in form || 'message' in form)}>
 			<summary>Fix metadata {item.matchStatus === 'unmatched' ? '(no match found)' : ''}</summary>
 			<form method="POST" action="?/search" use:enhance={() => ({ update }) => update({ reset: false })} class="row">
 				<input name="title" value={item.title} aria-label="Title" required />
@@ -185,6 +226,8 @@
 	details { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem 1rem; }
 	summary { cursor: pointer; font-weight: 600; }
 	.file { overflow-wrap: anywhere; }
+	.found { border-top: 1px solid var(--line); padding: 0.5rem 0; flex-wrap: nowrap; }
+	.found span { min-width: 0; overflow-wrap: anywhere; }
 	.results li { display: flex; gap: 1rem; align-items: center; border-top: 1px solid var(--line); padding: 0.6rem 0; }
 	.results div { flex: 1; min-width: 0; }
 	.results p { margin: 0; }

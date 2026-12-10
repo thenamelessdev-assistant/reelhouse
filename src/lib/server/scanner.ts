@@ -6,6 +6,7 @@ import { log } from './log.ts';
 import { refreshPending } from './metadata/index.ts';
 import { isIgnoredDir, isIgnoredFile, normalise, parseEpisode, parseSeasonFolder, parseSeasonPack, parseTitle, sortTitle, VIDEO_EXTENSIONS } from './parse.ts';
 import { probe, type MediaInfo } from './probe.ts';
+import { fetchMissingSubtitles } from './subtitles/fetch.ts';
 
 export interface Library {
 	id: number;
@@ -215,6 +216,11 @@ async function scanFiles(library: Library) {
 				return;
 			}
 			if (!old) added++;
+			// A replaced video needs new subtitles.
+			else {
+				run('DELETE FROM downloaded_subtitles WHERE file_id = ?', old.id);
+				run('DELETE FROM subtitle_searches WHERE file_id = ?', old.id);
+			}
 			run(
 				`INSERT INTO files (item_id, path, size, mtime, duration, info) VALUES (?, ?, ?, ?, ?, ?)
 				 ON CONFLICT(path) DO UPDATE SET item_id = excluded.item_id, size = excluded.size, mtime = excluded.mtime, duration = excluded.duration, info = excluded.info, keyframes = NULL`,
@@ -256,7 +262,11 @@ async function fetchMetadata() {
 		log.error(`Metadata refresh failed: ${(error as Error).message}`);
 	} finally {
 		metadata = null;
-		if (!current) idle();
+		if (!current) {
+			idle();
+			// After metadata, so titles and ids are as good as they get.
+			void fetchMissingSubtitles();
+		}
 	}
 }
 

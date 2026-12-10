@@ -108,6 +108,9 @@ const LANGUAGES: Record<string, string> = {
 
 export const languageCode = (value: string | undefined) => (value ? (LANGUAGES[value.toLowerCase()] ?? value.toLowerCase()) : '');
 
+/** "hun" -> "hu", as subtitle services expect. */
+export const shortLanguage = (code: string) => Object.keys(LANGUAGES).find((k) => k.length === 2 && LANGUAGES[k] === code) ?? code;
+
 /** Language and flags from the part of a subtitle name after the video name: ".en.forced" */
 export function subtitleTags(suffix: string) {
 	const parts = suffix.split(/[._\- ]+/).filter(Boolean);

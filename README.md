@@ -35,6 +35,18 @@ New files appear on their own, usually within a minute.
 
 Reelhouse works without any key: series come from [TVmaze](https://www.tvmaze.com), movies get a poster and summary from Wikipedia. A free [TMDB API key](https://www.themoviedb.org/settings/api) adds genres, cast, backdrops and ratings for movies. Paste it into the setup wizard or later under **Admin → Settings**; existing titles are refreshed.
 
+## Automatic subtitles
+
+When a video has no subtitle in your language (embedded, next to the file, or already fetched), Reelhouse downloads one in the background. Choose languages in the setup wizard or under **Admin → Subtitles**.
+
+- **Series** work without any account, through [Gestdown](https://gestdown.info).
+- **Movies** need a free [OpenSubtitles](https://www.opensubtitles.com) API key (create one under *API consumers*). Add your username and password as well to raise the daily download limit; without them it is only a handful per day. A large library is filled in over several days, newest titles first.
+- A subtitle made for your exact file is preferred. Otherwise the closest release is picked, so timing can occasionally be off: open the title, expand **Subtitles**, remove it and choose another.
+- Downloads are stored in `./config/subtitles`. Your media folder is never written to.
+- Titles, episode numbers and a fingerprint of the file are sent to these services. Untick the option to send nothing.
+
+On an existing install this turns on by itself if online metadata is on, using your metadata language.
+
 ## Live TV
 
 Tick **Add free public TV channels** in the setup wizard and enter your country codes (for example `us, hu`). If you are updating an existing server, Live TV turns on by itself with channels for your metadata language's country; change that under **Admin → Live TV**.
@@ -53,7 +65,7 @@ There is no programme guide or recording. Only use playlists you are allowed to 
 - **Libraries:** movies and series, automatic scanning, folder watching, multiple versions of one movie, multi-episode files, specials
 - **Metadata:** TMDB, TVmaze, Wikipedia, Kodi/Jellyfin `.nfo` files, local `poster.jpg`/`fanart.jpg`, manual "Fix metadata" when a match is wrong
 - **Playback:** direct play when the browser can; otherwise remux or transcode on the fly with full seeking; quality and audio track selection; HDR to SDR tone mapping
-- **Subtitles:** embedded and external (`.srt`, `.ass`, `.vtt`), legacy encodings converted, picture subtitles (PGS/VobSub) burned in
+- **Subtitles:** automatic downloading; embedded and external (`.srt`, `.ass`, `.vtt`), legacy encodings converted, picture subtitles (PGS/VobSub) burned in
 - **Watching:** resume, continue watching, next up, autoplay next episode, watched marks, favorites, keyboard shortcuts
 - **Users:** admin and regular accounts, per-user library access, language preferences
 - **Admin:** active streams, Live TV sources, logs, unmatched and unreadable files
@@ -120,6 +132,7 @@ tests/docker-smoke.sh   # needs Docker; run in a clean checkout, it writes to ./
 | `src/lib/server/scanner.ts`, `parse.ts` | Finding files and reading their names |
 | `src/lib/server/metadata/` | Providers and matching |
 | `src/lib/server/stream/` | Playback decision, ffmpeg, HLS sessions, subtitles |
+| `src/lib/server/subtitles/` | Subtitle providers and the background fetcher |
 | `src/lib/server/livetv/` | Channel lists and live restreaming |
 | `src/lib/server/library.ts` | Queries, access control, watch state |
 | `src/routes/` | Pages and API |
@@ -128,7 +141,7 @@ Stack: SvelteKit 3, Svelte 5, Node's built-in SQLite, hls.js, ffmpeg. No runtime
 
 ## Not included
 
-No mobile or TV apps, Chromecast/DLNA, TV programme guide or recording, music or photos, trickplay thumbnails, intro skipping, or subtitle downloading.
+No mobile or TV apps, Chromecast/DLNA, TV programme guide or recording, music or photos, trickplay thumbnails or intro skipping.
 
 ## Credits
 

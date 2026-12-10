@@ -8,7 +8,7 @@ import { listSubtitles, toVtt } from '#lib/server/stream/subtitles.ts';
 export const GET = async ({ locals, params, request }) => {
 	const file = getFile(locals.user!, Number(params.id));
 	if (!file?.info) error(404, 'Not found');
-	const track = (await listSubtitles(file.path, JSON.parse(file.info) as MediaInfo)).find((s) => s.id === params.track && !s.image);
+	const track = (await listSubtitles(file.path, JSON.parse(file.info) as MediaInfo, file.id)).find((s) => s.id === params.track && !s.image);
 	if (!track) error(404, 'Not found');
 	try {
 		return serveFile(await toVtt(file.path, track), request, { 'cache-control': 'private, max-age=3600' });

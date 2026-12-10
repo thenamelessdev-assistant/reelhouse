@@ -40,7 +40,7 @@ export async function startPlayback(user: User, itemId: number, request: PlayReq
 	const duration = playableDuration(info);
 	const quality = QUALITIES.find((q) => q === request.quality) ?? null;
 	const audio = pickAudio(info, languageCode(user.audioLanguage), request.audio ?? null);
-	const subtitles = await listSubtitles(file.path, info);
+	const subtitles = await listSubtitles(file.path, info, file.id);
 	const burn = subtitles.find((s) => s.id === request.burn && s.image && s.index !== undefined) ?? null;
 	let mode = request.transcode === true ? 'transcode' : decide({ file: file.path, info, caps, audio, quality, burnSubtitle: !!burn });
 

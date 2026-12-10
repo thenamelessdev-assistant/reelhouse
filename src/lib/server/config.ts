@@ -14,6 +14,8 @@ export const config = {
 	tmdbImageUrl: process.env.TMDB_IMAGE_URL || 'https://image.tmdb.org/t/p',
 	tvmazeUrl: process.env.TVMAZE_URL || 'https://api.tvmaze.com',
 	iptvUrl: process.env.IPTV_URL || 'https://iptv-org.github.io/iptv',
+	opensubtitlesUrl: process.env.OPENSUBTITLES_URL || 'https://api.opensubtitles.com/api/v1',
+	gestdownUrl: process.env.GESTDOWN_URL || 'https://api.gestdown.info',
 	wikipediaUrl: process.env.WIKIPEDIA_URL || 'https://en.wikipedia.org'
 };
 

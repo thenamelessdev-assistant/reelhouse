@@ -7,7 +7,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { startStub } from '../stub.ts';
+import { startStub, subtitleCalls } from '../stub.ts';
 
 const root = mkdtempSync(path.join(tmpdir(), 'reelhouse-'));
 const media = path.join(root, 'media');
@@ -97,6 +97,9 @@ before(async () => {
 			MEDIA_DIR: media,
 			TMDB_URL: stub.url,
 			IPTV_URL: `${stub.url}/iptv`,
+			GESTDOWN_URL: `${stub.url}/gestdown`,
+			OPENSUBTITLES_URL: `${stub.url}/os`,
+			SUBTITLE_DELAY_MS: '0',
 			TMDB_IMAGE_URL: `${stub.url}/img`,
 			TMDB_API_KEY: 'test'
 		}
@@ -430,6 +433,79 @@ test('live TV: playlists with odd segment names and passwords work', async () =>
 	await leave('odd-segments');
 	assert.doesNotMatch(output, /s%40cret|s@cret/);
 	assert.doesNotMatch(await (await admin.get('/admin/livetv')).text(), /s%40cret/);
+});
+
+const downloaded = () =>
+	query<{ title: string; language: string; name: string }>(
+		'SELECT i.title, d.language, d.name FROM downloaded_subtitles d JOIN files f ON f.id = d.file_id JOIN items i ON i.id = f.item_id ORDER BY i.title'
+	);
+
+async function until(check: () => boolean) {
+	for (let i = 0; i < 100 && !check(); i++) await sleep(100);
+	assert.ok(check(), output.slice(-2000));
+}
+
+/** The background sweep has no status endpoint; wait for it to go quiet. */
+async function subtitlesQuiet() {
+	for (let seen = -1; seen !== subtitleCalls.length; ) {
+		seen = subtitleCalls.length;
+		await sleep(600);
+	}
+}
+
+test('subtitles are fetched for episodes without any key', async () => {
+	assert.equal((await admin.form('/admin/subtitles?/save', { auto: 'on', languages: 'en' })).status, 200);
+	await until(() => downloaded().filter((d) => d.language === 'eng').length >= 2);
+	assert.deepEqual(
+		downloaded().filter((d) => d.title.startsWith('The')).map((d) => `${d.title}:${d.language}`),
+		['The Beginning:eng', 'The Middle:eng']
+	);
+	const playback = await play(admin, itemId('The Beginning'));
+	const track = playback.subtitles.find((s) => s.id.startsWith('d'))!;
+	assert.match(await (await admin.get(track.url)).text(), /Gestdown episode 1/);
+	assert.equal(subtitleCalls.some((c) => c.includes('/os/')), false, 'OpenSubtitles is not contacted without a key');
+});
+
+test('with a key, movies get the best matching subtitle once', async () => {
+	const saved = await admin.form('/admin/subtitles?/save', { auto: 'on', languages: 'en, hu', key: 'oskey', username: 'me', password: 's3cret-pass' });
+	assert.equal(saved.status, 200, await saved.clone().text());
+	await until(() => downloaded().some((d) => d.title === 'Remux Movie' && d.language === 'eng'));
+	const mine = downloaded().filter((d) => d.title === 'Remux Movie');
+	// It already has a Hungarian sidecar file; the hash match wins over popularity.
+	assert.deepEqual(mine.map((d) => d.language), ['eng']);
+	assert.match(mine[0].name, /^[0-9a-f]{16}\.en\.opensubtitles-3\.srt$/);
+	assert.ok(subtitleCalls.includes('POST /os/download'));
+	assert.doesNotMatch(await (await admin.get('/admin/subtitles')).text(), /oskey|s3cret-pass/, 'secrets stay on the server');
+
+	await subtitlesQuiet();
+	const searches = subtitleCalls.length;
+	await admin.form('/admin?/scan', {});
+	await idle();
+	await sleep(500);
+	assert.deepEqual(subtitleCalls.slice(searches), [], 'nothing is searched twice');
+});
+
+test('an administrator can search, download and remove subtitles', async () => {
+	const movie = itemId('Remux Movie');
+	const file = query<{ id: number }>(`SELECT id FROM files WHERE item_id = ${movie}`)[0].id;
+	const found = await admin.form(`/item/${movie}?/findSubtitles`, { file: String(file), language: 'en' });
+	assert.match(await found.text(), /Release 2/);
+	const added = await admin.form(`/item/${movie}?/downloadSubtitle`, { file: String(file), language: 'en', provider: 'opensubtitles', id: '2' });
+	assert.equal(added.status, 200, await added.clone().text());
+	for (const { id } of query<{ id: number }>(`SELECT id FROM downloaded_subtitles WHERE file_id = ${file}`)) {
+		await admin.form(`/item/${movie}?/removeSubtitle`, { file: String(file), subtitle: String(id) });
+	}
+	await admin.form('/admin?/scan', {});
+	await idle();
+	await sleep(500);
+	assert.equal(downloaded().filter((d) => d.title === 'Remux Movie').length, 0, 'removed subtitles do not come back');
+
+	// A file belonging to another title cannot be targeted, and ordinary users cannot spend the quota.
+	assert.equal((await admin.form(`/item/${itemId('Direct Movie')}?/findSubtitles`, { file: String(file), language: 'en' })).status, 404);
+	const kid = client();
+	const printed = execFileSync('node', ['reset-password.js', 'kid'], { env: { ...process.env, CONFIG_DIR: path.join(root, 'config') } }).toString();
+	await kid.form('/login', { username: 'kid', password: /for kid: (\S+)/.exec(printed)![1] });
+	assert.equal((await kid.form(`/item/${itemId('The Beginning')}?/findSubtitles`, { file: '1', language: 'en' })).status, 403);
 });
 
 test('the password reset script issues a working password', async () => {
