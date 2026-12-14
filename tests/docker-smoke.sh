@@ -18,21 +18,31 @@ test "$(post --data 'movies=on&movies_path=/media/movies&shows=on&shows_path=/me
 # Copy files in after setup, as a user would, and let the folder watcher find them.
 tmp=$(mktemp -d)
 docker compose exec -T -u 1000 reelhouse sh -c '
-	ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24:duration=20 -f lavfi -i sine=duration=20 -c:v libx264 -pix_fmt yuv420p -c:a ac3 -shortest "/media/movies/Smoke Remux (2001).mkv"
-	ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24:duration=20 -f lavfi -i sine=duration=20 -c:v mpeg4 -c:a libmp3lame -shortest "/media/movies/Smoke Transcode (2002).avi"
+	ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24:duration=20 -f lavfi -i sine=duration=20 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart "/media/movies/Smoke Direct (2001).mp4"
+	ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=24:duration=20 -f lavfi -i sine=duration=20 -c:v mpeg4 -c:a libmp3lame -shortest "/media/movies/Smoke Unplayable (2002).avi"
 '
 
 titles() { curl -fsS -b "$jar" "$base/search?q=Smoke" | grep -oE 'href="/item/[0-9]+"' | grep -oE '[0-9]+' | sort -u; }
 for _ in $(seq 60); do [ "$(titles | wc -l)" = 2 ] && break; sleep 2; done
 test "$(titles | wc -l)" = 2
 
+# Direct play only: the mp4 streams as it is, the avi is refused with a clear message.
+caps='{"caps":{"containers":["mp4"],"video":["h264"],"audio":["aac"]}}'
+play() { curl -sS -b "$jar" -H "origin: $base" -H 'content-type: application/json' --data "$caps" -w '\n%{http_code}' "$base/api/play/$1"; }
 for id in $(titles); do
-	response=$(curl -fsS -b "$jar" -H "origin: $base" -H 'content-type: application/json' \
-		--data '{"caps":{"containers":["mp4"],"video":["h264"],"audio":["aac"]}}' "$base/api/play/$id")
-	url=$(node -pe 'JSON.parse(process.argv[1]).url' "$response")
-	curl -fsS -b "$jar" "$base${url%index.m3u8}1.ts" -o "$tmp/segment.ts"
-	test "$(stat -c %s "$tmp/segment.ts")" -gt 10000
-	echo "played item $id: $(node -pe 'JSON.parse(process.argv[1]).mode' "$response")"
+	out=$(play "$id")
+	code=${out##*$'\n'}
+	body=${out%$'\n'*}
+	if [ "$code" = 200 ]; then
+		url=$(node -pe 'JSON.parse(process.argv[1]).url' "$body")
+		curl -fsS -b "$jar" -r 0-99999 "$base$url" -o "$tmp/direct.bin"
+		test "$(stat -c %s "$tmp/direct.bin")" -gt 10000
+		echo "direct play item $id"
+	else
+		test "$code" = 422
+		echo "$body" | grep -q 'cannot play'
+		echo "refused item $id: $body"
+	fi
 done
 
 # Live restreaming with the image's own ffmpeg, from a playlist served inside the container.
