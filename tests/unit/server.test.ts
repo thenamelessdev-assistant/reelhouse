@@ -4,7 +4,7 @@ import { bestMatch } from '../../src/lib/server/metadata/index.ts';
 import { parseNfo } from '../../src/lib/server/metadata/nfo.ts';
 import { resumeState } from '../../src/lib/server/library.ts';
 import { parseRange } from '../../src/lib/server/serve.ts';
-import { boundaries, decide, playlist } from '../../src/lib/server/stream/decide.ts';
+import { unplayable } from '../../src/lib/server/stream/decide.ts';
 import { decodeText } from '../../src/lib/server/stream/subtitles.ts';
 import { hashPassword, loginBlocked, recordLogin, verifyPassword } from '../../src/lib/server/auth.ts';
 import { playableDuration, toMediaInfo, type MediaInfo } from '../../src/lib/server/probe.ts';
@@ -16,31 +16,20 @@ const info = (codec: string, audio: string, pixelFormat = 'yuv420p'): MediaInfo 
 	subtitles: []
 });
 const caps = { containers: ['mp4', 'webm'], video: ['h264', 'vp9'], audio: ['aac', 'opus'] };
-const mode = (file: string, i: MediaInfo, quality: number | null = null) => decide({ file, info: i, caps, audio: i.audio[0], quality, burnSubtitle: false });
+const why = (file: string, i: MediaInfo) => unplayable(file, i, caps);
 
-test('playback mode', () => {
-	assert.equal(mode('a.mp4', info('h264', 'aac')), 'direct');
-	assert.equal(mode('a.mkv', info('h264', 'aac')), 'remux');
-	assert.equal(mode('a.ts', info('h264', 'aac')), 'transcode');
-	assert.equal(mode('a.mp4', info('h264', 'ac3')), 'remux');
-	assert.equal(mode('a.mkv', info('hevc', 'aac')), 'transcode');
-	assert.equal(mode('a.mp4', info('h264', 'aac', 'yuv420p10le')), 'transcode');
-	assert.equal(mode('a.mp4', info('h264', 'aac'), 720), 'transcode');
+test('direct play check', () => {
+	assert.equal(why('a.mp4', info('h264', 'aac')), null);
+	assert.match(why('a.mkv', info('h264', 'aac'))!, /MKV/);
+	assert.match(why('a.mp4', info('h264', 'ac3'))!, /ac3/);
+	assert.match(why('a.mp4', info('hevc', 'aac'))!, /hevc/);
+	assert.match(why('a.mp4', info('h264', 'aac', 'yuv420p10le'))!, /yuv420p10le/);
 });
 
 test('trailing audio does not stretch the playlist', () => {
 	const probed = toMediaInfo({ format: { duration: '32' }, streams: [{ codec_type: 'video', index: 0, tags: { DURATION: '00:00:20.000000000' } }] });
 	assert.equal(playableDuration(probed), 20);
 	assert.equal(playableDuration(info('h264', 'aac')), 60);
-});
-
-test('segments and playlist', () => {
-	assert.deepEqual(boundaries(20, null), [0, 6, 12, 18]);
-	assert.deepEqual(boundaries(18.2, null), [0, 6, 12]);
-	assert.deepEqual(boundaries(30, [0, 2.5, 5, 7.5, 10, 15, 29.9]), [0, 7.5, 15]);
-	const text = playlist([0, 7.5, 15], 20);
-	assert.match(text, /#EXT-X-TARGETDURATION:8\n/);
-	assert.match(text, /#EXTINF:5\.000000,\n2\.ts\n#EXT-X-ENDLIST/);
 });
 
 test('byte ranges', () => {

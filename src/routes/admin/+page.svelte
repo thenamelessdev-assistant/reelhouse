@@ -20,13 +20,6 @@
 
 <section class="panel">
 	<h2>Streams</h2>
-	{#each data.streams as s (s.id)}
-		<form method="POST" action="?/stop" class="row spread" use:enhance>
-			<span>{s.user} · {s.title} <span class="muted">({s.mode}{s.running ? '' : ', idle'})</span></span>
-			<input type="hidden" name="id" value={s.id} />
-			<button class="danger">Stop</button>
-		</form>
-	{/each}
 	{#each data.live as s (s.id)}
 		<form method="POST" action="?/stop" class="row spread" use:enhance>
 			<span>{s.viewers} · {s.name} <span class="muted">(Live TV{s.transcoding ? ', transcode' : ''})</span></span>
@@ -34,8 +27,8 @@
 			<button class="danger">Stop</button>
 		</form>
 	{/each}
-	{#if !data.streams.length && !data.live.length}
-		<p class="muted">No converted streams are active. Direct play does not appear here.</p>
+	{#if !data.live.length}
+		<p class="muted">No Live TV streams are active. Direct play does not appear here.</p>
 	{/if}
 </section>
 

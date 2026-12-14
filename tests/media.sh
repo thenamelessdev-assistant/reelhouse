@@ -11,9 +11,9 @@ make() { # output seconds video-codec audio-codec [extra args]
 		-c:v "$vcodec" -pix_fmt yuv420p -g 60 -c:a "$acodec" -shortest "$@" "$out"
 }
 make "$dir/movies/Direct Movie (2001)/Direct Movie (2001).mp4" 40 libx264 aac -movflags +faststart
-make "$dir/movies/Remux.Movie.2005.1080p.BluRay.x264.mkv" 40 libx264 ac3
+make "$dir/movies/Matroska.Movie.2005.1080p.BluRay.x264.mkv" 40 libx264 aac
 make "$dir/movies/Old Codec (1999).avi" 40 mpeg4 libmp3lame
-printf '1\n00:00:01,000 --> 00:00:04,000\nHello from a sidecar \365\373\n' > "$dir/movies/Remux.Movie.2005.1080p.BluRay.x264.hun.srt"
+printf '1\n00:00:01,000 --> 00:00:04,000\nHello from a sidecar \365\373\n' > "$dir/movies/Matroska.Movie.2005.1080p.BluRay.x264.hun.srt"
 make "$dir/shows/Fake Show/Season 1/Fake Show S01E01.mkv" 12 libx264 aac
 make "$dir/shows/Fake Show/Season 1/Fake Show S01E02.mkv" 12 libx264 aac
 # Discs of one film, generic names in separate folders, and a season pack.

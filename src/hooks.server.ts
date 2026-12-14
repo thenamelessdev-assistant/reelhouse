@@ -7,11 +7,9 @@ import { startLiveStreaming } from '#lib/server/livetv/stream.ts';
 import { startSubtitleFetching } from '#lib/server/subtitles/fetch.ts';
 import { log } from '#lib/server/log.ts';
 import { startBackground } from '#lib/server/scanner.ts';
-import { startStreaming } from '#lib/server/stream/hls.ts';
 
 export const init: ServerInit = () => {
 	db();
-	startStreaming();
 	startBackground();
 	startLiveStreaming();
 	startLiveRefresh();

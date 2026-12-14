@@ -3,7 +3,6 @@ import { listLibraries } from '#lib/server/admin.ts';
 import { createUser, listUsers, setPassword, validateCredentials, validatePassword } from '#lib/server/auth.ts';
 import { get, run } from '#lib/server/db.ts';
 import { leaveAll } from '#lib/server/livetv/stream.ts';
-import { removeUserSessions } from '#lib/server/stream/hls.ts';
 
 const admin = (locals: App.Locals) => {
 	if (!locals.user?.isAdmin) error(403, 'Forbidden');
@@ -44,7 +43,6 @@ export const actions = {
 		const isAdmin = id === locals.user!.id || form.has('admin');
 		run('UPDATE users SET is_admin = ?, library_ids = ?, live_tv = ? WHERE id = ?', isAdmin ? 1 : 0, libraries ? JSON.stringify(libraries) : null, form.has('live_tv') || id === locals.user!.id ? 1 : 0, id);
 		if (password && id !== locals.user!.id) await setPassword(id, password);
-		removeUserSessions(id);
 		leaveAll(id);
 		return { saved: 'User updated.' };
 	},
@@ -52,7 +50,6 @@ export const actions = {
 		admin(locals);
 		const id = Number((await request.formData()).get('id'));
 		if (id === locals.user!.id) return fail(400, { message: 'You cannot delete your own account.' });
-		removeUserSessions(id);
 		leaveAll(id);
 		run('DELETE FROM users WHERE id = ?', id);
 		return { saved: 'User deleted.' };

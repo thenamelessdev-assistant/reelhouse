@@ -57,10 +57,9 @@ async function idle() {
 	throw new Error('Scan did not finish');
 }
 
-const CHROME = { containers: ['mp4', 'webm'], video: ['h264', 'vp9'], audio: ['aac', 'mp3', 'opus'] };
+const CHROME = { containers: ['mp4', 'webm', 'mkv'], video: ['h264', 'vp9'], audio: ['aac', 'mp3', 'opus'] };
 
 interface Playback {
-	mode: string;
 	url: string;
 	duration: number;
 	position: number;
@@ -148,8 +147,8 @@ test('setup creates the admin, the libraries, and scans them', async () => {
 			'movie:Direct Movie:matched',
 			'movie:Folder One:unmatched',
 			'movie:Folder Two:unmatched',
+			'movie:Matroska Movie:matched',
 			'movie:Old Codec:unmatched',
-			'movie:Remux Movie:matched',
 			'movie:Split Film (CD 1):unmatched',
 			'movie:Split Film (CD 2):unmatched',
 			'season:Season 1:matched',
@@ -179,40 +178,21 @@ test('every page renders', async () => {
 
 test('direct play serves byte ranges', async () => {
 	const playback = await play(admin, itemId('Direct Movie'));
-	assert.equal(playback.mode, 'direct');
 	const part = await admin.get(playback.url, { range: 'bytes=0-99' });
 	assert.equal(part.status, 206);
 	assert.equal((await part.arrayBuffer()).byteLength, 100);
 	assert.equal((await admin.get(playback.url, { range: 'bytes=99999999-' })).status, 416);
 });
 
-for (const [title, mode] of [['Remux Movie', 'remux'], ['Old Codec', 'transcode']]) {
-	test(`${mode}: segments are playable and line up after seeking`, async () => {
-		const playback = await play(admin, itemId(title));
-		assert.equal(playback.mode, mode);
-		const playlist = await (await admin.get(playback.url)).text();
-		const lengths = [...playlist.matchAll(/#EXTINF:([\d.]+)/g)].map((m) => Number(m[1]));
-		assert.ok(Math.abs(lengths.reduce((a, b) => a + b, 0) - playback.duration) < 0.1);
-		const starts = lengths.map((_, i) => lengths.slice(0, i).reduce((a, b) => a + b, 0));
-		const at = (i: number) => playback.url.replace('index.m3u8', `${i}.ts`);
-
-		// Jump ahead first (a fresh ffmpeg), then go back to the start.
-		const last = lengths.length - 2;
-		const later = await inspect(at(last));
-		const first = await inspect(at(0));
-		assert.match(first.codecs, /h264/);
-		assert.match(first.codecs, /aac/);
-		assert.ok(Math.abs(later.start - first.start - starts[last]) < 0.25, `segment ${last} starts at ${later.start - first.start}, expected ${starts[last]}`);
-		for (let i = 1; i < lengths.length; i++) {
-			const segment = await inspect(at(i));
-			assert.ok(Math.abs(segment.start - first.start - starts[i]) < 0.25, `segment ${i} starts at ${segment.start - first.start}, expected ${starts[i]}`);
-		}
-		assert.equal((await admin.get(at(999))).status, 500);
-	});
-}
+test('files the browser cannot play are refused, not converted', async () => {
+	const response = await admin.json(`/api/play/${itemId('Old Codec')}`, { caps: CHROME });
+	assert.equal(response.status, 422);
+	assert.match(((await response.json()) as { message: string }).message, /cannot play/);
+	assert.equal((await admin.get('/api/hls/anything/index.m3u8')).status, 404);
+});
 
 test('sidecar subtitles are converted from legacy encodings', async () => {
-	const playback = await play(admin, itemId('Remux Movie'));
+	const playback = await play(admin, itemId('Matroska Movie'));
 	const track = playback.subtitles.find((s) => s.language === 'hun')!;
 	const vtt = await (await admin.get(track.url)).text();
 	assert.match(vtt, /^WEBVTT/);
@@ -258,7 +238,7 @@ test('restricted users only see their libraries', async () => {
 	assert.equal((await kid.form(`/item/${itemId('Fake Show')}?/refresh`, {})).status, 403);
 
 	// Another user's stream is not reachable.
-	const mine = await play(admin, itemId('Old Codec'));
+	const mine = await play(admin, itemId('Direct Movie'));
 	assert.equal((await kid.get(mine.url)).status, 404);
 });
 
@@ -470,8 +450,8 @@ test('subtitles are fetched for episodes without any key', async () => {
 test('with a key, movies get the best matching subtitle once', async () => {
 	const saved = await admin.form('/admin/subtitles?/save', { auto: 'on', languages: 'en, hu', key: 'oskey', username: 'me', password: 's3cret-pass' });
 	assert.equal(saved.status, 200, await saved.clone().text());
-	await until(() => downloaded().some((d) => d.title === 'Remux Movie' && d.language === 'eng'));
-	const mine = downloaded().filter((d) => d.title === 'Remux Movie');
+	await until(() => downloaded().some((d) => d.title === 'Matroska Movie' && d.language === 'eng'));
+	const mine = downloaded().filter((d) => d.title === 'Matroska Movie');
 	// It already has a Hungarian sidecar file; the hash match wins over popularity.
 	assert.deepEqual(mine.map((d) => d.language), ['eng']);
 	assert.match(mine[0].name, /^[0-9a-f]{16}\.en\.opensubtitles-3\.srt$/);
@@ -487,7 +467,7 @@ test('with a key, movies get the best matching subtitle once', async () => {
 });
 
 test('an administrator can search, download and remove subtitles', async () => {
-	const movie = itemId('Remux Movie');
+	const movie = itemId('Matroska Movie');
 	const file = query<{ id: number }>(`SELECT id FROM files WHERE item_id = ${movie}`)[0].id;
 	const found = await admin.form(`/item/${movie}?/findSubtitles`, { file: String(file), language: 'en' });
 	assert.match(await found.text(), /Release 2/);
@@ -499,12 +479,12 @@ test('an administrator can search, download and remove subtitles', async () => {
 	await admin.form('/admin?/scan', {});
 	await idle();
 	await sleep(500);
-	assert.equal(downloaded().filter((d) => d.title === 'Remux Movie').length, 0, 'removed subtitles do not come back');
+	assert.equal(downloaded().filter((d) => d.title === 'Matroska Movie').length, 0, 'removed subtitles do not come back');
 	// Not even after the settings are saved again, which forgets earlier searches.
 	await admin.form('/admin/subtitles?/save', { auto: 'on', languages: 'en' });
 	await sleep(300);
 	await subtitlesQuiet();
-	assert.equal(downloaded().filter((d) => d.title === 'Remux Movie').length, 0);
+	assert.equal(downloaded().filter((d) => d.title === 'Matroska Movie').length, 0);
 
 	// A file belonging to another title cannot be targeted, and ordinary users cannot spend the quota.
 	assert.equal((await admin.form(`/item/${itemId('Direct Movie')}?/findSubtitles`, { file: String(file), language: 'en' })).status, 404);

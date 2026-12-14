@@ -20,16 +20,7 @@
 
 	<section class="panel stack">
 		<h2>Playback</h2>
-		<label>
-			Hardware transcoding
-			<small>Needs the device passed into the container (see the README). Falls back to software if it fails.</small>
-			<select name="hwaccel" value={data.hwaccel}>
-				<option value="none">Off (software)</option>
-				<option value="vaapi">VAAPI (Intel / AMD)</option>
-				<option value="nvenc">NVENC (NVIDIA)</option>
-			</select>
-		</label>
-		<label>Simultaneous converted streams <input type="number" name="max_transcodes" min="1" max="16" value={data.maxTranscodes} /></label>
+		<label>Simultaneous Live TV conversions <input type="number" name="max_transcodes" min="1" max="16" value={data.maxTranscodes} /></label>
 	</section>
 
 	<section class="panel stack">

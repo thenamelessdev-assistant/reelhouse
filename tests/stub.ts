@@ -4,7 +4,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import path from 'node:path';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-const movies: Record<string, [number, string, string]> = { 'Direct Movie': [1, '2001-01-01', 'Drama'], 'Remux Movie': [2, '2005-01-01', 'Comedy'] };
+const movies: Record<string, [number, string, string]> = { 'Direct Movie': [1, '2001-01-01', 'Drama'], 'Matroska Movie': [2, '2005-01-01', 'Comedy'] };
 
 /** Sends the first seconds at once, then the rest at roughly real-time speed, like a live feed. */
 function live(res: ServerResponse, file: string) {
@@ -65,7 +65,7 @@ export function startStub(media = ''): Promise<{ url: string; close: () => void 
 				});
 				// Only the 2005 film has results; the first is a machine translation and the second another film.
 				const hit = url.searchParams.get('tmdb_id') === '2';
-				return json({ data: hit ? [entry(900, 'Remux Movie', { machine_translated: true }), entry(2, 'Remux Movie'), entry(3, 'Remux Movie', { moviehash_match: true })] : [] });
+				return json({ data: hit ? [entry(900, 'Matroska Movie', { machine_translated: true }), entry(2, 'Matroska Movie'), entry(3, 'Matroska Movie', { moviehash_match: true })] : [] });
 			}
 			if (url.pathname === '/os/login') return json({ token: 'jwt', base_url: 'evil.example.com' });
 			if (url.pathname === '/os/download') {

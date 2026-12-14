@@ -64,7 +64,7 @@ There is no programme guide or recording. Only use playlists you are allowed to 
 
 - **Libraries:** movies and series, automatic scanning, folder watching, multiple versions of one movie, multi-episode files, specials
 - **Metadata:** TMDB, TVmaze, Wikipedia, Kodi/Jellyfin `.nfo` files, local `poster.jpg`/`fanart.jpg`, manual "Fix metadata" when a match is wrong
-- **Playback:** direct play when the browser can; otherwise remux or transcode on the fly with full seeking; quality and audio track selection; HDR to SDR tone mapping
+- **Playback:** movies and series are direct play only. The file is served as it is, so the browser must support its container and codecs; otherwise Reelhouse says so instead of converting it. Live TV still uses ffmpeg.
 - **Subtitles:** automatic downloading; embedded and external (`.srt`, `.ass`, `.vtt`), legacy encodings converted, picture subtitles (PGS/VobSub) burned in
 - **Watching:** resume, continue watching, next up, autoplay next episode, watched marks, favorites, keyboard shortcuts
 - **Users:** admin and regular accounts, per-user library access, language preferences
@@ -85,15 +85,6 @@ Folders named `Extras`, `Featurettes`, `Trailers`, `Samples` and files ending in
 Live TV: `N`/`PageUp` next channel · `P`/`PageDown` previous · `Esc` back
 
 Movies and series: `Space`/`K` play or pause · `←`/`→` or `J`/`L` 10 seconds · `↑`/`↓` volume · `F` fullscreen · `M` mute · `C` subtitles · `N` next episode · `Esc` back
-
-## Hardware transcoding
-
-Software transcoding is the default. A modern 4-core CPU handles about one or two 1080p streams.
-
-- **Intel / AMD (VAAPI):** uncomment the `devices:` lines in `docker-compose.yml`, run `docker compose up -d`, then choose VAAPI under Admin → Settings.
-- **NVIDIA (NVENC):** install the NVIDIA Container Toolkit, add `gpus: all` and `NVIDIA_DRIVER_CAPABILITIES: all` to the service, then choose NVENC. The image's Debian ffmpeg must support your driver.
-
-If a hardware encoder fails, the stream falls back to software and says so in the logs. **Neither path has been tested on real hardware yet.**
 
 ## Remote access
 
@@ -131,7 +122,7 @@ tests/docker-smoke.sh   # needs Docker; run in a clean checkout, it writes to ./
 | --- | --- |
 | `src/lib/server/scanner.ts`, `parse.ts` | Finding files and reading their names |
 | `src/lib/server/metadata/` | Providers and matching |
-| `src/lib/server/stream/` | Playback decision, ffmpeg, HLS sessions, subtitles |
+| `src/lib/server/stream/` | Direct play check, subtitles |
 | `src/lib/server/subtitles/` | Subtitle providers and the background fetcher |
 | `src/lib/server/livetv/` | Channel lists and live restreaming |
 | `src/lib/server/library.ts` | Queries, access control, watch state |

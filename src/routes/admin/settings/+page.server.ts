@@ -10,7 +10,6 @@ export const load = () => ({
 	envKey: !!process.env.TMDB_API_KEY,
 	online: getSetting('online_metadata', '1') === '1',
 	language: getSetting('metadata_language', 'en-US'),
-	hwaccel: getSetting('hwaccel', 'none'),
 	maxTranscodes: Number(getSetting('max_transcodes', '2')),
 	scanHours: Number(getSetting('scan_hours', '6'))
 });
@@ -41,8 +40,6 @@ export const actions = {
 		if (form.has('remove_key')) setSetting('tmdb_key', '');
 		setSetting('online_metadata', online);
 		setSetting('metadata_language', language);
-		const accel = String(form.get('hwaccel'));
-		setSetting('hwaccel', ['vaapi', 'nvenc'].includes(accel) ? accel : 'none');
 		setSetting('max_transcodes', String(bounded(form.get('max_transcodes'), 1, 16, 2)));
 		setSetting('scan_hours', String(bounded(form.get('scan_hours'), 0, 168, 6)));
 		if (refetch) {

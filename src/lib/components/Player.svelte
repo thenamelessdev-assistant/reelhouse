@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import type Hls from 'hls.js';
 	import { onMount, tick } from 'svelte';
 	import { post } from '#lib/api.ts';
 	import { capabilities } from '#lib/capabilities.ts';
@@ -12,7 +11,6 @@
 	let video: HTMLVideoElement;
 	let info = $state<Playback | null>(null);
 	let error = $state('');
-	let hls: Hls | null = null;
 
 	let time = $state(0);
 	let duration = $state(0);
@@ -28,7 +26,6 @@
 
 	let hideTimer: ReturnType<typeof setTimeout>;
 	let countdownTimer: ReturnType<typeof setInterval>;
-	let forceTranscode = false;
 	let attempt = 0;
 	let touch = false;
 	let destroyed = false;
@@ -44,8 +41,6 @@
 	function detach() {
 		// A torn-down video reports position 0, which must never be saved.
 		started = false;
-		hls?.destroy();
-		hls = null;
 		if (video) {
 			// Chrome keeps painting a cue if its track element is removed while showing.
 			for (const track of video.textTracks) track.mode = 'disabled';
@@ -54,13 +49,8 @@
 		}
 	}
 
-	const endSession = (id: string | null | undefined) => id && navigator.sendBeacon(`/api/hls/${id}`);
-
 	interface Options {
 		fileId?: number;
-		audio?: number | null;
-		quality?: number | null;
-		burn?: string | null;
 	}
 
 	async function load(options: Options, position: number | null) {
@@ -70,7 +60,7 @@
 		const previous = info;
 		let next: Playback;
 		try {
-			next = await post(`/api/play/${itemId}`, { caps: capabilities(), ...options, replaces: previous?.sessionId, transcode: forceTranscode });
+			next = await post(`/api/play/${itemId}`, { caps: capabilities(), ...options });
 		} catch (e) {
 			if (mine === attempt) {
 				error = (e as Error).message;
@@ -78,48 +68,18 @@
 			}
 			return;
 		}
-		if (destroyed || mine !== attempt) return void endSession(next.sessionId);
+		if (destroyed || mine !== attempt) return;
 		detach();
 		info = next;
 		duration = next.duration;
 		const start = position ?? (fromStart ? 0 : next.position);
 		time = start;
-		const burned = next.subtitles.find((s) => s.id === next.selectedSubtitle)?.image;
 		// Keep the viewer's choice across reloads; the server's pick applies the first time.
-		if (!previous || burned) subtitle = next.selectedSubtitle;
-		else if (!next.subtitles.some((s) => s.id === subtitle && !s.image)) subtitle = null;
+		if (!previous) subtitle = next.selectedSubtitle;
+		else if (!next.subtitles.some((s) => s.id === subtitle)) subtitle = null;
 
-		if (next.mode === 'direct') {
-			video.src = next.url;
-			video.addEventListener('loadedmetadata', () => (video.currentTime = start), { once: true });
-		} else {
-			const { default: HlsClass } = await import('hls.js');
-			if (destroyed || mine !== attempt) return;
-			if (HlsClass.isSupported()) {
-				let networkRetries = 0;
-				let mediaRetries = 0;
-				hls = new HlsClass({
-					startPosition: start,
-					maxBufferLength: 30,
-					backBufferLength: 30,
-					// The first segment of a transcode can take a while on slow servers.
-					fragLoadPolicy: { default: { maxTimeToFirstByteMs: 70_000, maxLoadTimeMs: 120_000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 500, maxRetryDelayMs: 2000 }, errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 4000 } } }
-				});
-				hls.on(HlsClass.Events.ERROR, (_event, data) => {
-					if (!data.fatal) return;
-					if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 2) hls?.recoverMediaError();
-					else if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR && data.response?.code === 404 && networkRetries++ < 1) void load(options, video.currentTime || start);
-					// Busy is not a playback failure: transcoding instead would only add load.
-					else if (data.response?.code === 503) fail('The server is busy with other streams. Try again shortly.');
-					else fallback('The stream stopped working.');
-				});
-				hls.loadSource(next.url);
-				hls.attachMedia(video);
-			} else {
-				video.src = next.url;
-				video.addEventListener('loadedmetadata', () => (video.currentTime = start), { once: true });
-			}
-		}
+		video.src = next.url;
+		video.addEventListener('loadedmetadata', () => (video.currentTime = start), { once: true });
 		video.volume = volume;
 		video.muted = muted;
 		video.play().catch(() => {
@@ -137,42 +97,22 @@
 		detach();
 	}
 
-	/** One automatic retry with a full transcode before giving up. */
-	function fallback(message: string) {
-		const at = video.currentTime || time;
-		if (!forceTranscode) {
-			forceTranscode = true;
-			void load(current(), at);
-		} else fail(message);
-	}
+	const current = (): Options => ({ fileId: info?.fileId });
 
-	const current = (): Options => ({
-		fileId: info?.fileId,
-		audio: info?.audio,
-		quality: info?.quality,
-		burn: info?.subtitles.find((s) => s.id === subtitle)?.image ? subtitle : null
-	});
-
-	const change = (options: Options) => {
-		forceTranscode = false;
-		void load({ ...current(), ...options }, video.currentTime || time);
-	};
+	const change = (options: Options) => void load({ ...current(), ...options }, video.currentTime || time);
 
 	function showSubtitle() {
 		for (const track of video.textTracks) track.mode = track.id === subtitle ? 'showing' : 'disabled';
 	}
 
 	function chooseSubtitle(id: string | null) {
-		const wasBurned = info?.subtitles.find((s) => s.id === subtitle)?.image;
 		subtitle = id;
-		const burn = info?.subtitles.find((s) => s.id === id)?.image;
-		if (burn || wasBurned) change({ burn: burn ? id : null });
-		else showSubtitle();
+		showSubtitle();
 	}
 
 	function report() {
 		if (!info || !started) return;
-		const body = JSON.stringify({ itemId, position: video.currentTime, sessionId: info.sessionId });
+		const body = JSON.stringify({ itemId, position: video.currentTime });
 		void fetch('/api/progress', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {});
 	}
 
@@ -240,7 +180,7 @@
 			ArrowDown: () => setVolume(volume - 0.1),
 			f: fullscreen,
 			m: () => (video.muted = muted = !muted),
-			c: () => chooseSubtitle(subtitle ? null : (info?.subtitles.find((s) => !s.image)?.id ?? null)),
+			c: () => chooseSubtitle(subtitle ? null : (info?.subtitles[0]?.id ?? null)),
 			n: () => info?.next && go(info.next.id),
 			Escape: () => (menu ? (menu = false) : !document.fullscreenElement && info && goto(info.backHref))
 		};
@@ -258,25 +198,15 @@
 		void load({}, null);
 		poke();
 		const interval = setInterval(() => !video.paused && report(), 10_000);
-		// A paused stream still needs to stay alive on the server.
-		const keepalive = setInterval(() => video.paused && report(), 60_000);
-		const leave = () => {
-			report();
-			endSession(info?.sessionId);
-		};
-		// Coming back through the back/forward cache needs a fresh stream.
-		const restore = (e: PageTransitionEvent) => e.persisted && info?.sessionId && void load(current(), time);
+		const leave = () => report();
 		window.addEventListener('pagehide', leave);
-		window.addEventListener('pageshow', restore);
 		return () => {
 			leave();
 			destroyed = true;
 			clearInterval(interval);
-			clearInterval(keepalive);
 			clearInterval(countdownTimer);
 			clearTimeout(hideTimer);
 			window.removeEventListener('pagehide', leave);
-			window.removeEventListener('pageshow', restore);
 			detach();
 		};
 	});
@@ -316,7 +246,7 @@
 		onprogress={() => (buffered = video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0)}
 		onvolumechange={() => (muted = video.muted)}
 		onended={ended}
-		onerror={() => !hls && video.getAttribute('src') && fallback('This video could not be played.')}
+		onerror={() => video.getAttribute('src') && fail('This video could not be played by your browser.')}
 	>
 		{#if info}
 			{#key info.url}
@@ -333,7 +263,7 @@
 		<div class="center panel" role="alert">
 			<p>{error}</p>
 			<div class="row">
-				<button class="primary" onclick={() => ((forceTranscode = false), load(current(), time))}>Try again</button>
+				<button class="primary" onclick={() => load(current(), time)}>Try again</button>
 				<a class="button" href="/item/{itemId}">Back</a>
 			</div>
 		</div>
@@ -363,7 +293,7 @@
 		<a class="button" href={info?.backHref ?? `/item/${itemId}`} aria-label="Back">←</a>
 		<div>
 			<strong>{info?.title ?? ''}</strong>
-			<div class="muted">{info?.subtitle ?? ''}{info && info.mode !== 'direct' ? ` · ${info.mode === 'remux' ? 'Remuxing' : 'Transcoding'}` : ''}</div>
+			<div class="muted">{info?.subtitle ?? ''}</div>
 		</div>
 	</div>
 
@@ -391,7 +321,7 @@
 			<span class="spacer"></span>
 			<button onclick={() => (video.muted = !video.muted)} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? '🔇' : '🔊'}</button>
 			<input class="volume" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} oninput={(e) => setVolume(Number(e.currentTarget.value))} aria-label="Volume" />
-			<button class:on={menu} aria-expanded={menu} onclick={() => (menu = !menu)} aria-label="Audio, subtitles and quality">⚙</button>
+			<button class:on={menu} aria-expanded={menu} onclick={() => (menu = !menu)} aria-label="Subtitles and version">⚙</button>
 			<button onclick={() => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.())} aria-label="Picture in picture">⧉</button>
 			<button onclick={fullscreen} aria-label="Fullscreen">⛶</button>
 		</div>
@@ -403,28 +333,13 @@
 				Subtitles
 				<select value={subtitle ?? ''} onchange={(e) => chooseSubtitle(e.currentTarget.value || null)}>
 					<option value="">Off</option>
-					{#each info.subtitles as s (s.id)}<option value={s.id}>{s.label}{s.image ? ' (burned in)' : ''}</option>{/each}
-				</select>
-			</label>
-			{#if info.audioTracks.length > 1}
-				<label>
-					Audio
-					<select value={info.audio} onchange={(e) => change({ audio: Number(e.currentTarget.value) })}>
-						{#each info.audioTracks as a (a.index)}<option value={a.index}>{a.label}</option>{/each}
-					</select>
-				</label>
-			{/if}
-			<label>
-				Quality
-				<select value={String(info.quality ?? '')} onchange={(e) => change({ quality: Number(e.currentTarget.value) || null })}>
-					<option value="">Original</option>
-					{#each info.qualities as q (q)}<option value={String(q)}>{q}p</option>{/each}
+					{#each info.subtitles as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
 				</select>
 			</label>
 			{#if info.files.length > 1}
 				<label>
 					Version
-					<select value={info.fileId} onchange={(e) => change({ fileId: Number(e.currentTarget.value), audio: null, burn: null })}>
+					<select value={info.fileId} onchange={(e) => change({ fileId: Number(e.currentTarget.value) })}>
 						{#each info.files as f (f.id)}<option value={f.id}>{f.label}</option>{/each}
 					</select>
 				</label>
